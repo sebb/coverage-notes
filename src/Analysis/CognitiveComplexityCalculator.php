@@ -6,6 +6,7 @@ namespace Sebb\QualityNotes\Analysis;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\BinaryOp\BooleanAnd;
 use PhpParser\Node\Expr\BinaryOp\BooleanOr;
 use PhpParser\Node\Expr\BinaryOp\LogicalAnd;
@@ -88,91 +89,68 @@ final readonly class CognitiveComplexityCalculator
         bool $isMethod,
         ?string $lastBooleanKind,
     ): int {
-        if ($node instanceof If_) {
-            return $this->visitIf($node, $nesting, $functionName, $isMethod, isElseIf: false);
-        }
-
-        if ($node instanceof Switch_) {
-            return 1 + $nesting
+        return match ($node::class) {
+            If_::class => $this->visitIf($node, $nesting, $functionName, $isMethod, isElseIf: false),
+            Switch_::class => 1 + $nesting
                 + $this->visitValue($node->cond, $nesting, $functionName, $isMethod, null)
-                + $this->visitValue($node->cases, $nesting + 1, $functionName, $isMethod, null);
-        }
-
-        if ($node instanceof Match_) {
-            return 1 + $nesting
+                + $this->visitValue($node->cases, $nesting + 1, $functionName, $isMethod, null),
+            Match_::class => 1 + $nesting
                 + $this->visitValue($node->cond, $nesting, $functionName, $isMethod, null)
-                + $this->visitValue($node->arms, $nesting + 1, $functionName, $isMethod, null);
-        }
-
-        if ($node instanceof For_) {
-            return 1 + $nesting
+                + $this->visitValue($node->arms, $nesting + 1, $functionName, $isMethod, null),
+            For_::class => 1 + $nesting
                 + $this->visitValue($node->init, $nesting, $functionName, $isMethod, null)
                 + $this->visitValue($node->cond, $nesting, $functionName, $isMethod, null)
                 + $this->visitValue($node->loop, $nesting, $functionName, $isMethod, null)
-                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null);
-        }
-
-        if ($node instanceof Foreach_) {
-            return 1 + $nesting
+                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null),
+            Foreach_::class => 1 + $nesting
                 + $this->visitValue($node->expr, $nesting, $functionName, $isMethod, null)
                 + $this->visitValue($node->keyVar, $nesting, $functionName, $isMethod, null)
                 + $this->visitValue($node->valueVar, $nesting, $functionName, $isMethod, null)
-                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null);
-        }
-
-        if ($node instanceof While_) {
-            return 1 + $nesting
+                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null),
+            While_::class => 1 + $nesting
                 + $this->visitValue($node->cond, $nesting, $functionName, $isMethod, null)
-                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null);
-        }
-
-        if ($node instanceof Do_) {
-            return 1 + $nesting
+                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null),
+            Do_::class => 1 + $nesting
                 + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null)
-                + $this->visitValue($node->cond, $nesting, $functionName, $isMethod, null);
-        }
-
-        if ($node instanceof Catch_) {
-            return 1 + $nesting
-                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null);
-        }
-
-        if ($node instanceof Ternary) {
-            return 1 + $nesting
+                + $this->visitValue($node->cond, $nesting, $functionName, $isMethod, null),
+            Catch_::class => 1 + $nesting
+                + $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null),
+            Ternary::class => 1 + $nesting
                 + $this->visitValue($node->cond, $nesting, $functionName, $isMethod, null)
                 + $this->visitValue($node->if, $nesting + 1, $functionName, $isMethod, null)
-                + $this->visitValue($node->else, $nesting + 1, $functionName, $isMethod, null);
-        }
+                + $this->visitValue($node->else, $nesting + 1, $functionName, $isMethod, null),
+            Closure::class => $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null),
+            ArrowFunction::class => $this->visitValue($node->expr, $nesting + 1, $functionName, $isMethod, null),
+            Class_::class => $this->visitValue($node->stmts, $nesting + 1, null, true, null),
+            Goto_::class => 1,
+            Break_::class, Continue_::class => $node->num instanceof Int_ && $node->num->value > 1 ? 1 : 0,
+            BooleanAnd::class, LogicalAnd::class => $this->visitBooleanOp($node, 'and', $nesting, $functionName, $isMethod, $lastBooleanKind),
+            BooleanOr::class, LogicalOr::class => $this->visitBooleanOp($node, 'or', $nesting, $functionName, $isMethod, $lastBooleanKind),
+            default => $this->visitDefaultNode($node, $nesting, $functionName, $isMethod),
+        };
+    }
 
-        if ($node instanceof Closure) {
-            return $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null);
-        }
+    private function visitBooleanOp(
+        BinaryOp $node,
+        string $kind,
+        int $nesting,
+        ?string $functionName,
+        bool $isMethod,
+        ?string $lastBooleanKind,
+    ): int {
+        $score = $lastBooleanKind !== $kind ? 1 : 0;
 
-        if ($node instanceof ArrowFunction) {
-            return $this->visitValue($node->expr, $nesting + 1, $functionName, $isMethod, null);
-        }
+        return $score
+            + $this->visitValue($node->left, $nesting, $functionName, $isMethod, $kind)
+            + $this->visitValue($node->right, $nesting, $functionName, $isMethod, $kind);
+    }
 
-        if ($node instanceof Class_) {
-            return $this->visitValue($node->stmts, $nesting + 1, null, true, null);
-        }
-
-        if ($node instanceof Goto_) {
-            return 1;
-        }
-
-        if ($node instanceof Break_ || $node instanceof Continue_) {
-            return $node->num instanceof Int_ && $node->num->value > 1 ? 1 : 0;
-        }
-
-        if ($node instanceof BooleanAnd || $node instanceof LogicalAnd || $node instanceof BooleanOr || $node instanceof LogicalOr) {
-            $kind = ($node instanceof BooleanAnd || $node instanceof LogicalAnd) ? 'and' : 'or';
-            $score = $lastBooleanKind !== $kind ? 1 : 0;
-
-            return $score
-                + $this->visitValue($node->left, $nesting, $functionName, $isMethod, $kind)
-                + $this->visitValue($node->right, $nesting, $functionName, $isMethod, $kind);
-        }
-
+    private function visitDefaultNode(
+        Node $node,
+        int $nesting,
+        ?string $functionName,
+        bool $isMethod,
+    ): int {
         $score = $this->isDirectRecursion($node, $functionName, $isMethod) ? 1 : 0;
 
         foreach ($node->getSubNodeNames() as $subNodeName) {
