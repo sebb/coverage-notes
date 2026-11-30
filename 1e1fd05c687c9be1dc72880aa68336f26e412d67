@@ -1,0 +1,100 @@
+{
+    "project": {
+        "percentage": 98.9,
+        "statements": 727,
+        "covered": 719
+    },
+    "items": {
+        "Sebb\\QualityNotes\\Command\\BackfillCommand": {
+            "percentage": 100.0,
+            "statements": 73,
+            "covered": 73
+        },
+        "Sebb\\QualityNotes\\Command\\CompareCommand": {
+            "percentage": 100.0,
+            "statements": 40,
+            "covered": 40
+        },
+        "Sebb\\QualityNotes\\Command\\HistoryCommand": {
+            "percentage": 98.55,
+            "statements": 69,
+            "covered": 68
+        },
+        "Sebb\\QualityNotes\\Command\\HistoryTarget": {
+            "percentage": 100.0,
+            "statements": 9,
+            "covered": 9
+        },
+        "Sebb\\QualityNotes\\Command\\RecordCommand": {
+            "percentage": 100.0,
+            "statements": 28,
+            "covered": 28
+        },
+        "Sebb\\QualityNotes\\Coverage\\CloverParser": {
+            "percentage": 96.43,
+            "statements": 56,
+            "covered": 54
+        },
+        "Sebb\\QualityNotes\\Coverage\\CoverageSummary": {
+            "percentage": 100.0,
+            "statements": 1,
+            "covered": 1
+        },
+        "Sebb\\QualityNotes\\Coverage\\ItemMetrics": {
+            "percentage": 100.0,
+            "statements": 4,
+            "covered": 4
+        },
+        "Sebb\\QualityNotes\\Diff\\CoverageDiff": {
+            "percentage": 100.0,
+            "statements": 7,
+            "covered": 7
+        },
+        "Sebb\\QualityNotes\\Diff\\CoverageDiffer": {
+            "percentage": 100.0,
+            "statements": 50,
+            "covered": 50
+        },
+        "Sebb\\QualityNotes\\Diff\\ItemDiff": {
+            "percentage": 100.0,
+            "statements": 8,
+            "covered": 8
+        },
+        "Sebb\\QualityNotes\\Git\\GitNotesStorage": {
+            "percentage": 97.47,
+            "statements": 198,
+            "covered": 193
+        },
+        "Sebb\\QualityNotes\\Git\\HistoryEntry": {
+            "percentage": 100.0,
+            "statements": 1,
+            "covered": 1
+        },
+        "Sebb\\QualityNotes\\Git\\ResolvedBaseline": {
+            "percentage": 100.0,
+            "statements": 1,
+            "covered": 1
+        },
+        "Sebb\\QualityNotes\\Report\\ConsoleFormatter": {
+            "percentage": 100.0,
+            "statements": 58,
+            "covered": 58
+        },
+        "Sebb\\QualityNotes\\Report\\JsonFormatter": {
+            "percentage": 100.0,
+            "statements": 2,
+            "covered": 2
+        },
+        "Sebb\\QualityNotes\\Report\\MarkdownFormatter": {
+            "percentage": 100.0,
+            "statements": 89,
+            "covered": 89
+        },
+        "Sebb\\QualityNotes\\Serializer\\CoverageSerializer": {
+            "percentage": 100.0,
+            "statements": 33,
+            "covered": 33
+        }
+    },
+    "version": 1
+}
