@@ -7,6 +7,7 @@ namespace Sebb\QualityNotes\Tests\Git;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sebb\QualityNotes\Command\CompareCommand;
+use Sebb\QualityNotes\Command\HistoryCommand;
 use Sebb\QualityNotes\Command\RecordCommand;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
@@ -487,6 +488,197 @@ final class GitNotesIntegrationTest extends TestCase
             self::assertStringContainsString('protected ref', $e->getMessage());
             self::assertSame('1', trim((string) file_get_contents($counterFile)));
         }
+    }
+
+    public function testRecordNoteRejectsUnsupportedIncomingVersionsWithoutExistingNote(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "v1\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 1']);
+        $commit1Sha = $this->runGit(['rev-parse', 'HEAD']);
+
+        $storage = new GitNotesStorage($this->tempRepoDir);
+
+        foreach ([0, 2] as $unsupportedVersion) {
+            try {
+                $storage->recordNote(new QualitySnapshot(version: $unsupportedVersion), $commit1Sha);
+                self::fail(sprintf('Expected RuntimeException for unsupported version %d.', $unsupportedVersion));
+            } catch (RuntimeException $e) {
+                self::assertStringContainsString('unsupported schema version', $e->getMessage());
+            }
+
+            self::assertNull($storage->readNote($commit1Sha));
+        }
+    }
+
+    public function testFetchNotesHandlesFutureVersionConflictsSafelyAndCompareFallsBack(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "v1\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 1 v1 coverage']);
+        $commit1Sha = $this->runGit(['rev-parse', 'HEAD']);
+
+        $storageA = new GitNotesStorage($this->tempRepoDir);
+        $storageA->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
+            $commit1Sha,
+        );
+
+        file_put_contents($this->tempRepoDir . '/app.txt', "v2\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 2']);
+        $commit2Sha = $this->runGit(['rev-parse', 'HEAD']);
+        $this->runGit(['push', '-u', 'origin', 'main']);
+
+        // Clone B pushes v1 coverage on Commit 1 and v2 note on Commit 2
+        $cloneBDir = $this->tempRootDir . '/clone-v2';
+        $this->runGit(['clone', $this->tempRemoteDir, $cloneBDir], $this->tempRootDir);
+        $this->runGit(['config', 'user.name', 'Clone V2'], $cloneBDir);
+        $this->runGit(['config', 'user.email', 'clone-v2@example.com'], $cloneBDir);
+
+        $storageB = new GitNotesStorage($cloneBDir);
+        $storageB->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
+            $commit1Sha,
+        );
+        $storageB->pushNotes();
+
+        $v2RemoteJson = '{"version":2,"coverage":{"project":{"statements":100,"covered":95,"percentage":95.0}},"complexity":{"max":4}}';
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', $v2RemoteJson, $commit2Sha], $cloneBDir);
+        $this->runGit(['push', 'origin', 'refs/notes/quality'], $cloneBDir);
+
+        // Local repo has a conflicting v1 note on Commit 2 (v1/v2 conflict): fetchNotes() must succeed and preserve remote v2
+        $storageA->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 70))),
+            $commit2Sha,
+        );
+        self::assertTrue($storageA->fetchNotes());
+        self::assertEquals(
+            json_decode($v2RemoteJson, true, 512, JSON_THROW_ON_ERROR),
+            json_decode($this->runGit(['notes', '--ref=quality', 'show', $commit2Sha]), true, 512, JSON_THROW_ON_ERROR),
+        );
+
+        // Compare against origin/main succeeds, skips Commit 2's v2 note, and uses Commit 1 (80%) as baseline
+        $this->runGit(['checkout', '-b', 'feature/after-v2']);
+        $cloverCurrent = $this->tempRepoDir . '/coverage-current.xml';
+        file_put_contents($cloverCurrent, $this->buildCloverXml(100, 85));
+
+        $compareTester = new CommandTester(new CompareCommand(storage: $storageA));
+        $compareExit = $compareTester->execute([
+            '--clover' => $cloverCurrent,
+            '--base' => 'origin/main',
+            '--workspace' => $this->tempRepoDir,
+            '--format' => 'console',
+        ]);
+        self::assertSame(Command::SUCCESS, $compareExit);
+        self::assertStringContainsString('Overall Coverage: 80.00% ➔ 85.00%', $compareTester->getDisplay());
+
+        // v2/v2 conflict (different v2 blobs locally and on remote) also syncs cleanly without throwing
+        $v2LocalJson = '{"version":2,"complexity":{"max":8}}';
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', $v2LocalJson, $commit2Sha]);
+        self::assertTrue($storageA->fetchNotes());
+        self::assertSame($v2LocalJson, $this->runGit(['notes', '--ref=quality', 'show', $commit2Sha]));
+    }
+
+    public function testCommandsAbortWhenFetchNotesFails(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "init\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Init']);
+
+        $clover = $this->tempRepoDir . '/coverage.xml';
+        file_put_contents($clover, $this->buildCloverXml(10, 8));
+
+        $storage = new GitNotesStorage($this->tempRepoDir);
+
+        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $recordExit = $recordTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->tempRepoDir,
+            '--remote' => 'nonexistent-remote',
+        ]);
+        self::assertSame(Command::FAILURE, $recordExit);
+        self::assertStringContainsString('Failed to synchronize quality notes from remote "nonexistent-remote".', $recordTester->getDisplay());
+
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareExit = $compareTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->tempRepoDir,
+            '--remote' => 'nonexistent-remote',
+        ]);
+        self::assertSame(Command::FAILURE, $compareExit);
+        self::assertStringContainsString('Failed to synchronize quality notes from remote "nonexistent-remote".', $compareTester->getDisplay());
+
+        $historyTester = new CommandTester(new HistoryCommand($storage));
+        $historyExit = $historyTester->execute([
+            '--remote' => 'nonexistent-remote',
+        ]);
+        self::assertSame(Command::FAILURE, $historyExit);
+        self::assertStringContainsString('Failed to synchronize quality notes from remote "nonexistent-remote".', $historyTester->getDisplay());
+    }
+
+    public function testLegacyFlatNotesAreIgnoredOnReadAndReplacedOnRecordOrFetch(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "init\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 1']);
+        $commit1Sha = $this->runGit(['rev-parse', 'HEAD']);
+        $this->runGit(['push', '-u', 'origin', 'main']);
+
+        $legacyJson = '{"project":{"statements":100,"covered":80,"percentage":80.0},"items":{},"version":1}';
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', $legacyJson, $commit1Sha]);
+
+        $storage = new GitNotesStorage($this->tempRepoDir);
+        self::assertNull($storage->readNote($commit1Sha));
+
+        $clover = $this->tempRepoDir . '/coverage.xml';
+        file_put_contents($clover, $this->buildCloverXml(100, 85));
+
+        // Compare treats legacy baseline note as missing
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareExit = $compareTester->execute([
+            '--clover' => $clover,
+            '--base' => 'origin/main',
+            '--workspace' => $this->tempRepoDir,
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $compareExit);
+        self::assertStringContainsString('no baseline note found', $compareTester->getDisplay());
+
+        // Remote has valid sectioned note on Commit 1 while local still has legacy note: fetchNotes() adopts remote
+        $cloneBDir = $this->tempRootDir . '/clone-sectioned';
+        $this->runGit(['clone', $this->tempRemoteDir, $cloneBDir], $this->tempRootDir);
+        $this->runGit(['config', 'user.name', 'Clone Sectioned'], $cloneBDir);
+        $this->runGit(['config', 'user.email', 'clone-sectioned@example.com'], $cloneBDir);
+        $storageB = new GitNotesStorage($cloneBDir);
+        $storageB->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 90))),
+            $commit1Sha,
+        );
+        $storageB->pushNotes();
+
+        self::assertTrue($storage->fetchNotes());
+        $fetched = (new GitNotesStorage($this->tempRepoDir))->readNote($commit1Sha);
+        self::assertNotNull($fetched?->coverage);
+        self::assertSame(90.0, $fetched->coverage->project->percentage);
+
+        // Record without fetch onto a commit with a legacy note overwrites it with sectioned v1 JSON
+        file_put_contents($this->tempRepoDir . '/app.txt', "second\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 2']);
+        $commit2Sha = $this->runGit(['rev-parse', 'HEAD']);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', $legacyJson, $commit2Sha]);
+
+        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $recordExit = $recordTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->tempRepoDir,
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $recordExit);
+        $recorded = (new GitNotesStorage($this->tempRepoDir))->readNote($commit2Sha);
+        self::assertNotNull($recorded?->coverage);
+        self::assertSame(85.0, $recorded->coverage->project->percentage);
     }
 
     /**

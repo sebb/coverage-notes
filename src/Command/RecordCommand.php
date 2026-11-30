@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
+use RuntimeException;
 use Sebb\QualityNotes\Coverage\CloverParser;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
@@ -73,8 +74,8 @@ final readonly class RecordCommand
         $storage = $this->storage ?? new GitNotesStorage($effectiveWorkspace, $this->serializer);
 
         try {
-            if ($fetch) {
-                $storage->fetchNotes($ref, $remote);
+            if ($fetch && !$storage->fetchNotes($ref, $remote)) {
+                throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".', $remote));
             }
 
             $sha = $storage->recordNote($snapshot, $commit, $ref);

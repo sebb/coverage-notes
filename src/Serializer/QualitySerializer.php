@@ -49,8 +49,9 @@ final readonly class QualitySerializer
         /** @var stdClass $decoded */
         $decoded = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
         foreach ($snapshot->extra as $key => $value) {
-            if (!property_exists($decoded, $key)) {
-                $decoded->{$key} = $value;
+            $propertyName = (string) $key;
+            if (!property_exists($decoded, $propertyName)) {
+                $decoded->{$propertyName} = $value;
             }
         }
 
@@ -65,8 +66,8 @@ final readonly class QualitySerializer
         }
 
         $properties = get_object_vars($decoded);
-        if (!isset($properties['version']) || !is_int($properties['version'])) {
-            throw new InvalidArgumentException('Quality note JSON is missing an integer "version" field.');
+        if (!isset($properties['version']) || !is_int($properties['version']) || $properties['version'] < 1) {
+            throw new InvalidArgumentException('Quality note JSON must contain a positive integer "version" field.');
         }
 
         $version = $properties['version'];
@@ -100,7 +101,7 @@ final readonly class QualitySerializer
     /**
      * @param array<int|string, mixed> $properties
      *
-     * @return array<string, mixed>
+     * @return array<array-key, mixed>
      */
     private function extractExtraProperties(array $properties, bool $includeCoverage): array
     {

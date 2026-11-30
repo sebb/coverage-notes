@@ -51,7 +51,11 @@ final readonly class GitNotesStorage
             $localSnapshot = $this->readNote($commitSha, $notesRef);
 
             if ($remoteSnapshot !== null && $localSnapshot !== null) {
-                $this->writeSnapshot($remoteSnapshot->merge($localSnapshot), $commitSha, $notesRef);
+                if ($remoteSnapshot->version <= QualitySnapshot::CURRENT_VERSION && $localSnapshot->version <= QualitySnapshot::CURRENT_VERSION) {
+                    $this->writeSnapshot($remoteSnapshot->merge($localSnapshot), $commitSha, $notesRef);
+                } elseif ($remoteSnapshot->version > QualitySnapshot::CURRENT_VERSION && $localSnapshot->version <= QualitySnapshot::CURRENT_VERSION) {
+                    $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
+                }
             } elseif ($remoteSnapshot !== null) {
                 $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
             }
@@ -76,6 +80,10 @@ final readonly class GitNotesStorage
         string $targetRef = 'HEAD',
         string $notesRef = self::DEFAULT_NOTES_REF,
     ): string {
+        if ($snapshot->version < 1 || $snapshot->version > QualitySnapshot::CURRENT_VERSION) {
+            throw new RuntimeException(sprintf('Cannot record quality note with unsupported schema version %d (supported: 1..%d).', $snapshot->version, QualitySnapshot::CURRENT_VERSION));
+        }
+
         $commitSha = $this->resolveCommitSha($targetRef);
 
         $snapshotToWrite = $snapshot;

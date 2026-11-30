@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
+use RuntimeException;
 use Sebb\QualityNotes\Coverage\CloverParser;
 use Sebb\QualityNotes\Diff\CoverageDiffer;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
@@ -79,11 +80,18 @@ final readonly class CompareCommand
 
         $storage = $this->storage ?? new GitNotesStorage($effectiveWorkspace);
 
-        if ($fetch) {
-            $storage->fetchNotes($ref, $remote);
+        try {
+            if ($fetch && !$storage->fetchNotes($ref, $remote)) {
+                throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".', $remote));
+            }
+
+            $resolvedBaseline = $storage->resolveBaseline($base, $strategy, $ref, requiredSection: MetricSection::Coverage);
+        } catch (Throwable $e) {
+            $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
+
+            return Command::FAILURE;
         }
 
-        $resolvedBaseline = $storage->resolveBaseline($base, $strategy, $ref, requiredSection: MetricSection::Coverage);
         $commitsBehind = $resolvedBaseline->commitsBehindTarget ?? 0;
 
         $diff = $this->differ->diff(

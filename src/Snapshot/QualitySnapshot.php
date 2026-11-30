@@ -13,7 +13,7 @@ final readonly class QualitySnapshot
     public const int CURRENT_VERSION = 1;
 
     /**
-     * @param array<string, mixed> $extra Unknown top-level fields preserved for forward compatibility
+     * @param array<array-key, mixed> $extra Unknown top-level fields preserved for forward compatibility
      */
     public function __construct(
         public int $version = self::CURRENT_VERSION,
@@ -40,14 +40,19 @@ final readonly class QualitySnapshot
 
     public function merge(self $incoming): self
     {
-        if ($this->version > self::CURRENT_VERSION || $incoming->version > self::CURRENT_VERSION) {
-            throw new RuntimeException(sprintf('Cannot merge quality note with unsupported schema version (existing: %d, incoming: %d, supported: <= %d).', $this->version, $incoming->version, self::CURRENT_VERSION));
+        if (
+            $this->version < 1
+            || $this->version > self::CURRENT_VERSION
+            || $incoming->version < 1
+            || $incoming->version > self::CURRENT_VERSION
+        ) {
+            throw new RuntimeException(sprintf('Cannot merge quality note with unsupported schema version (existing: %d, incoming: %d, supported: 1..%d).', $this->version, $incoming->version, self::CURRENT_VERSION));
         }
 
         return new self(
             version: max($this->version, $incoming->version),
             coverage: $incoming->coverage ?? $this->coverage,
-            extra: array_merge($this->extra, $incoming->extra),
+            extra: array_replace($this->extra, $incoming->extra),
         );
     }
 }

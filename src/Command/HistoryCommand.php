@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
+use RuntimeException;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
@@ -55,8 +56,8 @@ final readonly class HistoryCommand
         $storage = $this->storage ?? new GitNotesStorage();
 
         try {
-            if ($fetch) {
-                $storage->fetchNotes($ref, $remote);
+            if ($fetch && !$storage->fetchNotes($ref, $remote)) {
+                throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".', $remote));
             }
 
             $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref);

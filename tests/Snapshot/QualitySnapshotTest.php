@@ -38,7 +38,7 @@ final class QualitySnapshotTest extends TestCase
         $emptyJson = $serializer->serializeSnapshot(new QualitySnapshot());
         $emptyDecoded = json_decode($emptyJson, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($emptyDecoded);
-        self::assertSame(['version'], array_keys($emptyDecoded));
+        self::assertEqualsCanonicalizing(['version'], array_keys($emptyDecoded));
         self::assertSame(1, $emptyDecoded['version']);
 
         $snapshot = new QualitySnapshot(
@@ -51,7 +51,7 @@ final class QualitySnapshotTest extends TestCase
         $json = $serializer->serializeSnapshot($snapshot);
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
-        self::assertSame(['version', 'coverage'], array_keys($decoded));
+        self::assertEqualsCanonicalizing(['version', 'coverage'], array_keys($decoded));
         self::assertEquals($snapshot, $serializer->deserializeSnapshot($json));
 
         $forwardCompatibleJson = <<<'JSON'
@@ -71,7 +71,10 @@ final class QualitySnapshotTest extends TestCase
             },
             "items": {}
           },
-          "future_metric": 123
+          "future_metric": 123,
+          "123": {
+            "score": 1
+          }
         }
         JSON;
 
@@ -87,8 +90,24 @@ final class QualitySnapshotTest extends TestCase
         self::assertStringContainsString('"items": {}', $mergedJson);
         $mergedDecoded = json_decode($mergedJson, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($mergedDecoded);
-        self::assertSame(['version', 'coverage', 'complexity', 'future_metric'], array_keys($mergedDecoded));
+        self::assertEqualsCanonicalizing(['version', 'coverage', 'complexity', 'future_metric', '123'], array_keys($mergedDecoded));
         self::assertSame(123, $mergedDecoded['future_metric']);
+        self::assertSame(['score' => 1], $mergedDecoded['123']);
+    }
+
+    public function testNumericExtraKeysSurviveMergeWithoutRenumbering(): void
+    {
+        $serializer = new QualitySerializer();
+        $first = $serializer->deserializeSnapshot('{"version":1,"10":{"score":1},"20":{"score":2}}');
+        $second = $serializer->deserializeSnapshot('{"version":1,"20":{"score":9},"30":{"score":3}}');
+
+        $mergedJson = $serializer->serializeSnapshot($first->merge($second));
+        $decoded = json_decode($mergedJson, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+        self::assertEqualsCanonicalizing(['version', '10', '20', '30'], array_keys($decoded));
+        self::assertSame(['score' => 1], $decoded['10']);
+        self::assertSame(['score' => 9], $decoded['20']);
+        self::assertSame(['score' => 3], $decoded['30']);
     }
 
     public function testRejectsLegacyFlatNoteFormat(): void
@@ -99,6 +118,20 @@ final class QualitySnapshotTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Legacy flat coverage note format is not supported.');
         $serializer->deserializeSnapshot($legacyJson);
+    }
+
+    public function testRejectsZeroAndNegativeVersions(): void
+    {
+        $serializer = new QualitySerializer();
+
+        foreach ([0, -1] as $invalidVersion) {
+            try {
+                $serializer->deserializeSnapshot(sprintf('{"version":%d}', $invalidVersion));
+                self::fail(sprintf('Expected InvalidArgumentException for version %d.', $invalidVersion));
+            } catch (InvalidArgumentException $e) {
+                self::assertStringContainsString('positive integer "version"', $e->getMessage());
+            }
+        }
     }
 
     public function testUnsupportedNewerVersionIsNotEmptyAndRefusesMerge(): void
