@@ -106,13 +106,13 @@ In the default `auto` mode, the action:
 ### Repository & Token Setup
 
 1. Ensure Git history is available in CI jobs by setting `GIT_DEPTH: 0` (required for `git merge-base` and baseline history lookup).
-2. Grant CI permission to push `refs/notes/coverage` on your default branch using either option:
+2. Grant CI permission to push `refs/notes/quality` on your default branch using either option:
    - **CI/CD Job Token (GitLab 17.2+):** Enable **Settings ➔ CI/CD ➔ Job token permissions ➔ Allow Git push requests to the repository** (no extra token variable needed for pushing notes).
    - **Project Access Token:** Create a Project Access Token with the **Maintainer** role and `write_repository` scope (or `api` scope if you also want sticky Merge Request comments), and store it as a masked CI/CD variable named `GITLAB_TOKEN`.
 
 ### `.gitlab-ci.yml` Configuration
 
-Using a CI image with PHP 8.4+, Git, Composer, and a coverage driver (`pcov` or `xdebug`) preinstalled (or installing them in `before_script`), download the standalone PHAR (or run `vendor/bin/coverage-notes` if installed via Composer), compare coverage on every pipeline, and record coverage notes on pushes to the default branch:
+Using a CI image with PHP 8.4+, Git, Composer, and a coverage driver (`pcov` or `xdebug`) preinstalled (or installing them in `before_script`), download the standalone PHAR (or run `vendor/bin/quality-notes` if installed via Composer), compare coverage on every pipeline, and record coverage notes on pushes to the default branch:
 
 ```yaml
 stages:
@@ -127,19 +127,19 @@ test:
     XDEBUG_MODE: coverage
   before_script:
     - composer install --no-interaction --prefer-dist
-    - curl -fsSL -o /usr/local/bin/coverage-notes https://github.com/sebb/coverage-notes/releases/download/v0.2.0/coverage-notes.phar
-    - chmod +x /usr/local/bin/coverage-notes
+    - curl -fsSL -o /usr/local/bin/quality-notes https://github.com/sebb/quality-notes/releases/download/v0.3.1/quality-notes.phar
+    - chmod +x /usr/local/bin/quality-notes
   script:
     - vendor/bin/phpunit --coverage-clover=coverage.xml
     - BASE_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_DEFAULT_BRANCH}"
     - git fetch origin "$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
-    - coverage-notes compare coverage.xml --base="origin/$BASE_BRANCH" --max-drop=0
+    - quality-notes compare coverage.xml --base="origin/$BASE_BRANCH" --max-drop=0
     - |
       if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
         git config user.name "gitlab-ci"
         git config user.email "ci@example.com"
         git remote set-url origin "https://gitlab-ci-token:${GITLAB_TOKEN:-$CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-        coverage-notes record coverage.xml --push
+        quality-notes record coverage.xml --push
       fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -155,7 +155,7 @@ To post or update a sticky coverage summary comment on Merge Requests, add a mas
     - vendor/bin/phpunit --coverage-clover=coverage.xml
     - BASE_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_DEFAULT_BRANCH}"
     - git fetch origin "$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
-    - coverage-notes compare coverage.xml --base="origin/$BASE_BRANCH" --format=markdown > coverage-report.md
+    - quality-notes compare coverage.xml --base="origin/$BASE_BRANCH" --format=markdown > coverage-report.md
     - |
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ] && [ -n "${GITLAB_TOKEN:-}" ]; then
         NOTES_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/notes"
@@ -166,7 +166,7 @@ To post or update a sticky coverage summary comment on Merge Requests, add a mas
           NOTES_PAGE="$(curl -fsSL -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" "${NOTES_URL}?per_page=100&sort=asc&page=${PAGE}")"
           NOTE_ID="$(
             printf '%s\n' "$NOTES_PAGE" \
-              | jq -r --argjson uid "$BOT_USER_ID" '.[] | select(.author.id == $uid and ((.body // "") | startswith("<!-- coverage-notes-report -->\n"))) | .id' \
+              | jq -r --argjson uid "$BOT_USER_ID" '.[] | select(.author.id == $uid and ((.body // "") | startswith("<!-- quality-notes-report -->\n"))) | .id' \
               | head -n 1
           )"
           if [ -n "$NOTE_ID" ] || [ "$(printf '%s\n' "$NOTES_PAGE" | jq 'length')" -eq 0 ]; then
@@ -174,20 +174,20 @@ To post or update a sticky coverage summary comment on Merge Requests, add a mas
           fi
           PAGE=$((PAGE + 1))
         done
-        PAYLOAD="$(jq -Rs --arg marker '<!-- coverage-notes-report -->' '{body: ($marker + "\n" + .)}' coverage-report.md)"
+        PAYLOAD="$(jq -Rs --arg marker '<!-- quality-notes-report -->' '{body: ($marker + "\n" + .)}' coverage-report.md)"
         if [ -n "$NOTE_ID" ]; then
           curl -fsSL -X PUT -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" -H "Content-Type: application/json" -d "$PAYLOAD" "${NOTES_URL}/${NOTE_ID}" > /dev/null
         else
           curl -fsSL -X POST -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" -H "Content-Type: application/json" -d "$PAYLOAD" "$NOTES_URL" > /dev/null
         fi
       fi
-    - coverage-notes compare coverage.xml --base="origin/$BASE_BRANCH" --no-fetch --max-drop=0
+    - quality-notes compare coverage.xml --base="origin/$BASE_BRANCH" --no-fetch --max-drop=0
     - |
       if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
         git config user.name "gitlab-ci"
         git config user.email "ci@example.com"
         git remote set-url origin "https://gitlab-ci-token:${GITLAB_TOKEN:-$CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-        coverage-notes record coverage.xml --push
+        quality-notes record coverage.xml --push
       fi
 ```
 
