@@ -38,15 +38,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ASSETS=(build/quality-notes.phar build/quality-notes.phar.sha256)
+
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" \
-              build/quality-notes.phar \
-              build/quality-notes.phar.sha256 \
-              --clobber
+            if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft)" = "true" ]; then
+              # Draft (e.g. a previous run failed mid-upload): finish it atomically.
+              gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --clobber
+              gh release edit "$GITHUB_REF_NAME" --draft=false
+            else
+              # Published releases are immutable: assets can only be attached before publishing.
+              EXISTING_ASSETS="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
+              if printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar' \
+                && printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar.sha256'; then
+                echo "Release $GITHUB_REF_NAME is already published with assets; nothing to do."
+              else
+                echo "::error::Release $GITHUB_REF_NAME is published without the expected assets, and immutable releases cannot accept uploads. Delete the release and tag, then cut a new version."
+                exit 1
+              fi
+            fi
           else
-            gh release create "$GITHUB_REF_NAME" \
-              build/quality-notes.phar \
-              build/quality-notes.phar.sha256 \
+            # gh creates a draft, uploads the assets, and only then publishes the release.
+            gh release create "$GITHUB_REF_NAME" "${ASSETS[@]}" \
               --title "$GITHUB_REF_NAME" \
               --generate-notes
           fi
