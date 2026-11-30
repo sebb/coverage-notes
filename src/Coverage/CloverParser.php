@@ -41,16 +41,16 @@ final readonly class CloverParser
         }
 
         $projectMetricsNode = $xml->project->metrics;
-        $project = new ItemMetrics(
-            statements: (int) $projectMetricsNode['statements'],
-            covered: (int) $projectMetricsNode['coveredstatements'],
-        );
+        $projectStatements = (int) $projectMetricsNode['statements'];
+        $projectCovered = (int) $projectMetricsNode['coveredstatements'];
 
         $normalizedRoot = $workspaceRoot !== null && $workspaceRoot !== ''
             ? rtrim(str_replace('\\', '/', $workspaceRoot), '/') . '/'
             : null;
 
         $items = [];
+        $projectMaxCrap = null;
+        $projectCrapHotspots = null;
         $fileNodes = $xml->xpath('//file') ?: [];
 
         foreach ($fileNodes as $fileNode) {
@@ -66,18 +66,37 @@ final readonly class CloverParser
                 continue;
             }
 
+            [$itemMaxCrap, $itemCrapHotspots] = $this->extractCrapMetrics($fileNode);
+            if ($itemMaxCrap !== null) {
+                $projectMaxCrap = $projectMaxCrap === null ? $itemMaxCrap : max($projectMaxCrap, $itemMaxCrap);
+                $projectCrapHotspots = ($projectCrapHotspots ?? 0) + ($itemCrapHotspots ?? 0);
+            }
+
             $key = $this->resolveItemKey($fileNode, $normalizedRoot);
 
             if (isset($items[$key])) {
                 $existing = $items[$key];
+                $mergedMaxCrap = match (true) {
+                    $existing->maxCrap === null => $itemMaxCrap,
+                    $itemMaxCrap === null => $existing->maxCrap,
+                    default => max($existing->maxCrap, $itemMaxCrap),
+                };
+                $mergedHotspots = ($existing->crapHotspots !== null || $itemCrapHotspots !== null)
+                    ? ($existing->crapHotspots ?? 0) + ($itemCrapHotspots ?? 0)
+                    : null;
+
                 $items[$key] = new ItemMetrics(
                     statements: $existing->statements + $statements,
                     covered: $existing->covered + $covered,
+                    maxCrap: $mergedMaxCrap,
+                    crapHotspots: $mergedHotspots,
                 );
             } else {
                 $items[$key] = new ItemMetrics(
                     statements: $statements,
                     covered: $covered,
+                    maxCrap: $itemMaxCrap,
+                    crapHotspots: $itemCrapHotspots,
                 );
             }
         }
@@ -85,9 +104,44 @@ final readonly class CloverParser
         ksort($items);
 
         return new CoverageSummary(
-            project: $project,
+            project: new ItemMetrics(
+                statements: $projectStatements,
+                covered: $projectCovered,
+                maxCrap: $projectMaxCrap,
+                crapHotspots: $projectCrapHotspots,
+            ),
             items: $items,
         );
+    }
+
+    /**
+     * @return array{?float, ?int}
+     */
+    private function extractCrapMetrics(SimpleXMLElement $fileNode): array
+    {
+        $maxCrap = null;
+        $hotspots = 0;
+        $hasCrap = false;
+
+        foreach ($fileNode->line as $lineNode) {
+            if ((string) $lineNode['type'] !== 'method') {
+                continue;
+            }
+
+            $rawCrap = trim((string) $lineNode['crap']);
+            if ($rawCrap === '' || !is_numeric($rawCrap)) {
+                continue;
+            }
+
+            $hasCrap = true;
+            $crap = round((float) $rawCrap, 2);
+            $maxCrap = $maxCrap === null ? $crap : max($maxCrap, $crap);
+            if ($crap > ItemMetrics::CRAP_HOTSPOT_THRESHOLD) {
+                ++$hotspots;
+            }
+        }
+
+        return $hasCrap ? [$maxCrap, $hotspots] : [null, null];
     }
 
     private function resolveItemKey(SimpleXMLElement $fileNode, ?string $normalizedRoot): string
@@ -100,8 +154,17 @@ final readonly class CloverParser
         }
 
         $filePath = str_replace('\\', '/', (string) $fileNode['name']);
-        if ($normalizedRoot !== null && str_starts_with($filePath, $normalizedRoot)) {
-            return substr($filePath, strlen($normalizedRoot));
+        if ($normalizedRoot !== null) {
+            $realRoot = realpath(rtrim($normalizedRoot, '/'));
+            $realPrefix = $realRoot !== false ? rtrim(str_replace('\\', '/', $realRoot), '/') . '/' : null;
+
+            if (str_starts_with($filePath, $normalizedRoot)) {
+                return substr($filePath, strlen($normalizedRoot));
+            }
+
+            if ($realPrefix !== null && str_starts_with($filePath, $realPrefix)) {
+                return substr($filePath, strlen($realPrefix));
+            }
         }
 
         return $filePath;

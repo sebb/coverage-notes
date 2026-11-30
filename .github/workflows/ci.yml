@@ -47,6 +47,7 @@ jobs:
         uses: ./
         with:
           clover-file: coverage.xml
+          source: src
           base-branch: main
           max-drop: '0'
           pr-comment: 'true'

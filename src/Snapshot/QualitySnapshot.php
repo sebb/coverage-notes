@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Snapshot;
 
 use RuntimeException;
+use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Serializer\Attribute\Ignore;
 
 final readonly class QualitySnapshot
@@ -18,6 +20,8 @@ final readonly class QualitySnapshot
     public function __construct(
         public int $version = self::CURRENT_VERSION,
         public ?CoverageSummary $coverage = null,
+        public ?ComplexitySummary $complexity = null,
+        public ?TypeCoverageSummary $types = null,
         #[Ignore]
         public array $extra = [],
     ) {
@@ -27,6 +31,8 @@ final readonly class QualitySnapshot
     {
         return match ($section) {
             MetricSection::Coverage => $this->coverage !== null,
+            MetricSection::Complexity => $this->complexity !== null,
+            MetricSection::Types => $this->types !== null,
         };
     }
 
@@ -35,6 +41,8 @@ final readonly class QualitySnapshot
     {
         return $this->version <= self::CURRENT_VERSION
             && $this->coverage === null
+            && $this->complexity === null
+            && $this->types === null
             && $this->extra === [];
     }
 
@@ -52,6 +60,8 @@ final readonly class QualitySnapshot
         return new self(
             version: max($this->version, $incoming->version),
             coverage: $incoming->coverage ?? $this->coverage,
+            complexity: $incoming->complexity ?? $this->complexity,
+            types: $incoming->types ?? $this->types,
             extra: array_replace($this->extra, $incoming->extra),
         );
     }

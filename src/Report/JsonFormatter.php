@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Report;
 
-use Sebb\QualityNotes\Diff\CoverageDiff;
+use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 
 final readonly class JsonFormatter
@@ -14,7 +14,7 @@ final readonly class JsonFormatter
     ) {
     }
 
-    public function format(CoverageDiff $diff): string
+    public function format(QualityDiff $diff): string
     {
         return $this->serializer->serializeDiff($diff);
     }

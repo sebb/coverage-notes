@@ -401,6 +401,133 @@ final class BackfillCommandTest extends TestCase
         self::assertStringContainsString('Cannot specify both a commit range argument and the --branch option.', $tester->getDisplay());
     }
 
+    public function testFastAstOnlyBackfillPopulatesComplexityAndTypesWithoutRunningTests(): void
+    {
+        $storage = new GitNotesStorage($this->tempRepoDir);
+
+        // Remove vendor/ to confirm AST-only backfill does not require PHPUnit or Composer dependencies
+        (new Process(['rm', '-rf', $this->tempRepoDir . '/vendor']))->mustRun();
+
+        file_put_contents($this->tempRepoDir . '/src/Sample.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Sample
+        {
+            public function greet(string $name): string
+            {
+                return $name !== '' ? $name : 'world';
+            }
+        }
+        PHP);
+        $this->runGit(['add', 'src/Sample.php']);
+        $this->runGit(['commit', '-m', 'Add Sample with coverage only']);
+        $sha1 = $this->runGit(['rev-parse', 'HEAD']);
+        $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(20, 16))), $sha1);
+
+        file_put_contents($this->tempRepoDir . '/src/Sample.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Sample
+        {
+            public function greet($name)
+            {
+                if ($name !== '') {
+                    foreach ([$name] as $item) {
+                        if ($item !== 'x') {
+                            return $item;
+                        }
+                    }
+                }
+
+                return 'world';
+            }
+        }
+        PHP);
+        $this->runGit(['add', 'src/Sample.php']);
+        $this->runGit(['commit', '-m', 'Update Sample without any note']);
+        $sha2 = $this->runGit(['rev-parse', 'HEAD']);
+
+        $tester = new CommandTester(new BackfillCommand(storage: $storage));
+        // Inspecting 3 commits includes initial commit without src/ directory (skips cleanly)
+        $exitCode = $tester->execute([
+            '--source' => ['src'],
+            '--limit' => '3',
+            '--no-fetch' => true,
+        ]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertStringContainsString('none of the specified source paths exist at this commit', $tester->getDisplay());
+
+        // Commit 1 kept its existing 80% coverage AND gained complexity + types sections
+        $note1 = $storage->readNote($sha1);
+        self::assertNotNull($note1);
+        self::assertNotNull($note1->coverage);
+        self::assertSame(80.0, $note1->coverage->project->percentage);
+        self::assertNotNull($note1->complexity);
+        self::assertSame(1, $note1->complexity->project->cognitive->max);
+        self::assertNotNull($note1->types);
+        self::assertSame(100.0, $note1->types->project->percentage);
+
+        // Commit 2 gained complexity + types without needing coverage
+        $note2 = $storage->readNote($sha2);
+        self::assertNotNull($note2);
+        self::assertNull($note2->coverage);
+        self::assertNotNull($note2->complexity);
+        self::assertSame(6, $note2->complexity->project->cognitive->max);
+        self::assertNotNull($note2->types);
+        self::assertSame(0.0, $note2->types->project->percentage);
+
+        // Now backfill coverage onto Commit 2 (which has AST-only note) without --force
+        $covCmd = <<<'SH'
+        cat <<XML > coverage.xml
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage><project><metrics statements="10" coveredstatements="9"/></project></coverage>
+        XML
+        SH;
+        $covExit = $tester->execute([
+            '--command' => $covCmd,
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $covExit);
+        $mergedNote2 = $storage->readNote($sha2);
+        self::assertNotNull($mergedNote2?->coverage);
+        self::assertSame(90.0, $mergedNote2->coverage->project->percentage);
+        self::assertNotNull($mergedNote2->complexity);
+
+        // Absolute --source path inside repo root is normalized cleanly with --force
+        $absExit = $tester->execute([
+            '--source' => [$this->tempRepoDir . '/src'],
+            '--limit' => '1',
+            '--force' => true,
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $absExit);
+        self::assertStringContainsString('Recorded quality note on', $tester->getDisplay());
+
+        // Absolute --source path outside repo root fails cleanly
+        $outsideAbsExit = $tester->execute([
+            '--source' => ['/outside/repo/src'],
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::FAILURE, $outsideAbsExit);
+        self::assertStringContainsString('must be inside the repository root', $tester->getDisplay());
+
+        // Path traversal escaping repo root fails cleanly
+        $traversalExit = $tester->execute([
+            '--source' => ['../escape/src'],
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::FAILURE, $traversalExit);
+        self::assertStringContainsString('cannot traverse outside the repository root', $tester->getDisplay());
+    }
+
     /**
      * @param list<string> $args
      */
