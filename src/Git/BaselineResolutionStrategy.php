@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Git;
+namespace Sebb\QualityNotes\Git;
 
 enum BaselineResolutionStrategy: string
 {

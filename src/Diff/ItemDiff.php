@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Diff;
+namespace Sebb\QualityNotes\Diff;
 
-use Sebb\CoverageNotes\Coverage\ItemMetrics;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
 
 final readonly class ItemDiff
 {

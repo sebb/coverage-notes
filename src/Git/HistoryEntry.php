@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Git;
+namespace Sebb\QualityNotes\Git;
 
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
 
 final readonly class HistoryEntry
 {

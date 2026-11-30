@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Report;
+namespace Sebb\QualityNotes\Report;
 
-use Sebb\CoverageNotes\Diff\CoverageDiff;
-use Sebb\CoverageNotes\Diff\ItemChangeType;
+use Sebb\QualityNotes\Diff\CoverageDiff;
+use Sebb\QualityNotes\Diff\ItemChangeType;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
 

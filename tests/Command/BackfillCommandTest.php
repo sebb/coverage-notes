@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Tests\Command;
+namespace Sebb\QualityNotes\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use Sebb\CoverageNotes\Command\BackfillCommand;
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
-use Sebb\CoverageNotes\Coverage\ItemMetrics;
-use Sebb\CoverageNotes\Git\BaselineResolutionStrategy;
-use Sebb\CoverageNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Command\BackfillCommand;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
+use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
+use Sebb\QualityNotes\Git\GitNotesStorage;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
@@ -24,7 +24,7 @@ final class BackfillCommandTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->tempRootDir = sys_get_temp_dir() . '/coverage-notes-backfill-' . bin2hex(random_bytes(6));
+        $this->tempRootDir = sys_get_temp_dir() . '/quality-notes-backfill-' . bin2hex(random_bytes(6));
         $this->tempRemoteDir = $this->tempRootDir . '/remote.git';
         $this->tempRepoDir = $this->tempRootDir . '/repo';
         $this->originalPath = getenv('PATH') ?: '';
@@ -211,11 +211,11 @@ final class BackfillCommandTest extends TestCase
             '--push' => true,
         ]);
         self::assertSame(Command::SUCCESS, $noopExit);
-        self::assertStringContainsString('All inspected commits already have coverage notes.', $tester->getDisplay());
-        self::assertStringContainsString('Pushed refs/notes/coverage to origin.', $tester->getDisplay());
+        self::assertStringContainsString('All inspected commits already have quality notes.', $tester->getDisplay());
+        self::assertStringContainsString('Pushed refs/notes/quality to origin.', $tester->getDisplay());
 
         // Verify pushed notes exist in remote by deleting local ref and fetching from origin
-        $this->runGit(['update-ref', '-d', 'refs/notes/coverage']);
+        $this->runGit(['update-ref', '-d', 'refs/notes/quality']);
         $freshStorage = new GitNotesStorage($this->tempRepoDir);
         self::assertNull($freshStorage->readNote($calc50Sha));
         self::assertTrue($freshStorage->fetchNotes());
@@ -224,7 +224,7 @@ final class BackfillCommandTest extends TestCase
         self::assertSame(50.0, $fetchedNote->project->percentage);
 
         // Corrupted/non-JSON note is treated as missing by readNote() and overwritten by backfill
-        $this->runGit(['notes', '--ref=coverage', 'add', '-f', '-m', 'corrupted-json', $calc50Sha]);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', 'corrupted-json', $calc50Sha]);
         self::assertNull((new GitNotesStorage($this->tempRepoDir))->readNote($calc50Sha));
         $repairExit = $tester->execute([
             '--limit' => '2',
@@ -275,7 +275,7 @@ final class BackfillCommandTest extends TestCase
             '--remote' => 'nonexistent-remote',
         ]);
         self::assertSame(Command::FAILURE, $fetchFailExit);
-        self::assertStringContainsString('Failed to synchronize coverage notes from remote "nonexistent-remote".', $tester->getDisplay());
+        self::assertStringContainsString('Failed to synchronize quality notes from remote "nonexistent-remote".', $tester->getDisplay());
 
         // Invalid branch fails cleanly
         $invalidBranchExit = $tester->execute([
@@ -293,7 +293,7 @@ final class BackfillCommandTest extends TestCase
         self::assertDirectoryDoesNotExist($nonGitDir);
 
         // Full refs/notes/... prefix is handled cleanly by normalizeNotesRef(), and missing notes resolve to null
-        self::assertTrue($storage->fetchNotes('refs/notes/coverage'));
+        self::assertTrue($storage->fetchNotes('refs/notes/quality'));
         self::assertNull($storage->resolveBaseline('HEAD', BaselineResolutionStrategy::MergeBase));
 
         // Adding a worktree for an invalid ref throws RuntimeException

@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Command;
+namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
 use RuntimeException;
-use Sebb\CoverageNotes\Coverage\CloverParser;
-use Sebb\CoverageNotes\Git\GitNotesStorage;
-use Sebb\CoverageNotes\Git\HistoryEntry;
+use Sebb\QualityNotes\Coverage\CloverParser;
+use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\HistoryEntry;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -19,7 +19,7 @@ use Throwable;
 
 #[AsCommand(
     name: 'backfill',
-    description: 'Backfill missing coverage notes on recent commits or a commit range using a temporary Git worktree.',
+    description: 'Backfill missing quality notes on recent commits or a commit range using a temporary Git worktree.',
 )]
 final readonly class BackfillCommand
 {
@@ -41,15 +41,15 @@ final readonly class BackfillCommand
         string $command = 'XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=coverage.xml',
         #[Option(description: 'Relative path to the Clover XML file generated inside the worktree')]
         string $cloverFile = 'coverage.xml',
-        #[Option(description: 'Recompute and overwrite commits that already have a coverage note', shortcut: 'f')]
+        #[Option(description: 'Recompute and overwrite commits that already have a quality note', shortcut: 'f')]
         bool $force = false,
-        #[Option(description: 'Git notes ref namespace (e.g. "coverage" for refs/notes/coverage)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
         string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
         #[Option(description: 'Git remote name for fetching and pushing notes')]
         string $remote = 'origin',
-        #[Option(description: 'Fetch coverage notes from the remote before backfilling')]
+        #[Option(description: 'Fetch quality notes from the remote before backfilling')]
         bool $fetch = true,
-        #[Option(description: 'Push the updated coverage notes ref to the remote repository after backfilling', shortcut: 'p')]
+        #[Option(description: 'Push the updated quality notes ref to the remote repository after backfilling', shortcut: 'p')]
         bool $push = false,
     ): int {
         try {
@@ -64,7 +64,7 @@ final readonly class BackfillCommand
 
         try {
             if ($fetch && !$storage->fetchNotes($ref, $remote)) {
-                throw new RuntimeException(sprintf('Failed to synchronize coverage notes from remote "%s".', $remote));
+                throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".', $remote));
             }
 
             $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref, !$force);
@@ -88,12 +88,12 @@ final readonly class BackfillCommand
         $recordedCount = 0;
 
         if ($targets === []) {
-            $output->writeln('<info>All inspected commits already have coverage notes.</info>');
+            $output->writeln('<info>All inspected commits already have quality notes.</info>');
         } else {
             $repositoryRoot = $storage->getRepositoryRoot();
 
             foreach ($targets as $entry) {
-                $worktreeDir = sys_get_temp_dir() . '/coverage-notes-worktree-' . bin2hex(random_bytes(6));
+                $worktreeDir = sys_get_temp_dir() . '/quality-notes-worktree-' . bin2hex(random_bytes(6));
 
                 try {
                     $storage->addWorktree($worktreeDir, $entry->commitSha);
@@ -119,7 +119,7 @@ final readonly class BackfillCommand
                     ++$recordedCount;
 
                     $output->writeln(sprintf(
-                        '<info>Recorded coverage note on</info> <comment>%s</comment> <info>(%s): %.2f%% (%d/%d statements).</info>',
+                        '<info>Recorded quality note on</info> <comment>%s</comment> <info>(%s): %.2f%% (%d/%d statements).</info>',
                         $entry->shortSha,
                         $entry->subject,
                         $summary->project->percentage,

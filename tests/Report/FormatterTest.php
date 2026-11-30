@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Tests\Report;
+namespace Sebb\QualityNotes\Tests\Report;
 
 use PHPUnit\Framework\TestCase;
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
-use Sebb\CoverageNotes\Coverage\ItemMetrics;
-use Sebb\CoverageNotes\Diff\CoverageDiffer;
-use Sebb\CoverageNotes\Report\ConsoleFormatter;
-use Sebb\CoverageNotes\Report\JsonFormatter;
-use Sebb\CoverageNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
+use Sebb\QualityNotes\Diff\CoverageDiffer;
+use Sebb\QualityNotes\Report\ConsoleFormatter;
+use Sebb\QualityNotes\Report\JsonFormatter;
+use Sebb\QualityNotes\Report\MarkdownFormatter;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 final class FormatterTest extends TestCase

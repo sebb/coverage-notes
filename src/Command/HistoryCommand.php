@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Command;
+namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
-use Sebb\CoverageNotes\Git\BaselineResolutionStrategy;
-use Sebb\CoverageNotes\Git\GitNotesStorage;
-use Sebb\CoverageNotes\Git\HistoryEntry;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
+use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\HistoryEntry;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -36,11 +36,11 @@ final readonly class HistoryCommand
         ?int $limit = null,
         #[Option(description: 'Branch or commit reference to inspect (defaults to "HEAD"; cannot be combined with the range argument)', shortcut: 'b')]
         ?string $branch = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "coverage" for refs/notes/coverage)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
         string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
         #[Option(description: 'Git remote name for fetching notes')]
         string $remote = 'origin',
-        #[Option(description: 'Fetch coverage notes from the remote before inspecting history')]
+        #[Option(description: 'Fetch quality notes from the remote before inspecting history')]
         bool $fetch = true,
     ): int {
         try {

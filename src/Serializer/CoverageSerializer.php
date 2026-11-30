@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Serializer;
+namespace Sebb\QualityNotes\Serializer;
 
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
-use Sebb\CoverageNotes\Diff\CoverageDiff;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Diff\CoverageDiff;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
 use Symfony\Component\PropertyInfo\PropertyInfoExtractor;

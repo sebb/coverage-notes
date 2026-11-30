@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Command;
+namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
 
