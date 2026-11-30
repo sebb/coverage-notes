@@ -13,6 +13,12 @@ Track and compare code quality evolution (code coverage, CRAP index, cognitive &
 
 Because Git stores notes outside `refs/heads/*` and `refs/tags/*`, normal `git clone`, `git pull`, and `git log` stay fast and clean, and branch protection rules on `main` do not block pushing notes.
 
+### Metric Definitions
+
+- **Cognitive & Cyclomatic Complexity**: Scored per named method and function (including anonymous-class methods and nested named functions without double-counting inside enclosing bodies). Closures and arrow functions contribute to their enclosing method's complexity (with `+1` cognitive nesting per SonarSource rules) and are not counted as separate methods. Cognitive complexity follows SonarSource rules (`match` is scored like `switch`, direct recursion only, and braced `else { if }` increases nesting whereas `elseif` / unbraced `else if` does not).
+- **Explicit Type Coverage**: Measures explicit native PHP type declarations across parameters, return types (excluding `__construct`, `__destruct`, and `__clone`), properties (including promoted properties), and class constants — including closure and arrow-function parameters and return types. Files or projects with `0` declarations report `100.00%` (consistent with `0`-statement coverage).
+- **CRAP Index**: Extracted from PHPUnit Clover XML `<line type="method" crap="...">` attributes when present (`crap_hotspots` counts methods strictly above `30`).
+
 ## Requirements
 
 - **PHP 8.4+** (`ext-json`, `ext-simplexml`)

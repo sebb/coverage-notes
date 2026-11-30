@@ -24,4 +24,12 @@ final readonly class TypeBucket
 
         return round(($typed / $total) * 100, 2);
     }
+
+    public function add(self $other): self
+    {
+        return new self(
+            typed: $this->typed + $other->typed,
+            total: $this->total + $other->total,
+        );
+    }
 }

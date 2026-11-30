@@ -14,7 +14,7 @@ use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Types\TypeBucket;
-use Sebb\QualityNotes\Types\TypeCoverageProjectMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -356,7 +356,7 @@ final class HistoryCommandTest extends TestCase
             ),
         );
         $types = static fn (int $typed, int $total): TypeCoverageSummary => new TypeCoverageSummary(
-            new TypeCoverageProjectMetrics(
+            new TypeCoverageMetrics(
                 typed: $typed,
                 total: $total,
                 params: new TypeBucket($typed, $total),

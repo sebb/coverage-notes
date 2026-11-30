@@ -61,16 +61,22 @@ final class TypeCoverageCalculatorTest extends TestCase
         $ast = $parser->parse($code);
         self::assertNotNull($ast);
 
-        $counts = (new TypeCoverageCalculator())->calculateFile($ast);
+        $metrics = (new TypeCoverageCalculator())->calculateFile($ast);
 
         // Params: ctorTypedParam (T), ctorUntypedParam (U), $a (T), $b (T), $c (U), $x in arrow (U), $x in missingReturn (U), $x in standalone (T), $y in standalone (U) -> 4/9
-        self::assertSame(['typed' => 4, 'total' => 9], $counts['params']);
+        self::assertSame(4, $metrics->params->typed);
+        self::assertSame(9, $metrics->params->total);
         // Returns: doWork (T), arrow (U), missingReturn (U), standalone (T); __construct/__destruct/__clone excluded -> 2/4
-        self::assertSame(['typed' => 2, 'total' => 4], $counts['returns']);
+        self::assertSame(2, $metrics->returns->typed);
+        self::assertSame(4, $metrics->returns->total);
         // Properties: $typedProp (T), $untypedPropA (U), $untypedPropB (U), $promotedTyped (T), $promotedUntyped (U) -> 2/5
-        self::assertSame(['typed' => 2, 'total' => 5], $counts['properties']);
+        self::assertSame(2, $metrics->properties->typed);
+        self::assertSame(5, $metrics->properties->total);
         // Constants: TYPED_CONST (T), UNTYPED_CONST (U) -> 1/2
-        self::assertSame(['typed' => 1, 'total' => 2], $counts['constants']);
+        self::assertSame(1, $metrics->constants->typed);
+        self::assertSame(2, $metrics->constants->total);
+        self::assertSame(9, $metrics->typed);
+        self::assertSame(20, $metrics->total);
     }
 
     public function testCountsClosuresArrowFunctionsNullableIntersectionVoidAndNever(): void
@@ -104,11 +110,16 @@ final class TypeCoverageCalculatorTest extends TestCase
         $ast = $parser->parse($code);
         self::assertNotNull($ast);
 
-        $counts = (new TypeCoverageCalculator())->calculateFile($ast);
+        $metrics = (new TypeCoverageCalculator())->calculateFile($ast);
 
         // Params: $nullable (T), $union (T), $intersection (T), $typed (T), $untyped (U), $n (T) -> 5/6
-        self::assertSame(['typed' => 5, 'total' => 6], $counts['params']);
+        self::assertSame(5, $metrics->params->typed);
+        self::assertSame(6, $metrics->params->total);
         // Returns: handle(): void (T), closure(): int (T), arrow(): ?string (T), abort(): never (T) -> 4/4
-        self::assertSame(['typed' => 4, 'total' => 4], $counts['returns']);
+        self::assertSame(4, $metrics->returns->typed);
+        self::assertSame(4, $metrics->returns->total);
+        self::assertSame(9, $metrics->typed);
+        self::assertSame(10, $metrics->total);
+        self::assertSame(90.0, $metrics->percentage);
     }
 }

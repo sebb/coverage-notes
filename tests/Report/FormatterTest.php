@@ -19,7 +19,7 @@ use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\JsonFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
 use Sebb\QualityNotes\Types\TypeBucket;
-use Sebb\QualityNotes\Types\TypeCoverageProjectMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -251,7 +251,7 @@ final class FormatterTest extends TestCase
         );
 
         $typesBase = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 18,
                 total: 20,
                 params: new TypeBucket(8, 10),
@@ -265,7 +265,7 @@ final class FormatterTest extends TestCase
         );
 
         $typesCurr = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 20,
                 total: 20,
                 params: new TypeBucket(10, 10),
@@ -335,7 +335,7 @@ final class FormatterTest extends TestCase
                 ),
             )),
             types: (new TypeCoverageDiffer())->diff(new TypeCoverageSummary(
-                project: new TypeCoverageProjectMetrics(
+                project: new TypeCoverageMetrics(
                     typed: 9,
                     total: 10,
                     params: new TypeBucket(4, 5),
@@ -406,7 +406,7 @@ final class FormatterTest extends TestCase
         );
 
         $typesBase = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 18,
                 total: 20,
                 params: new TypeBucket(8, 10),
@@ -422,7 +422,7 @@ final class FormatterTest extends TestCase
             ],
         );
         $typesCurr = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 16,
                 total: 20,
                 params: new TypeBucket(6, 10),
@@ -506,7 +506,7 @@ final class FormatterTest extends TestCase
             cyclomatic: new ComplexityDistribution(4, 2.0, 3),
             cognitive: new ComplexityDistribution(4, 2.0, 3, 0),
         ));
-        $typesSummary = new TypeCoverageSummary(new TypeCoverageProjectMetrics(
+        $typesSummary = new TypeCoverageSummary(new TypeCoverageMetrics(
             typed: 4,
             total: 4,
             params: new TypeBucket(2, 2),

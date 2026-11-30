@@ -21,7 +21,7 @@ use Sebb\QualityNotes\Complexity\ComplexityItemMetrics;
 use Sebb\QualityNotes\Complexity\ComplexityProjectMetrics;
 use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Types\TypeBucket;
-use Sebb\QualityNotes\Types\TypeCoverageProjectMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Finder\Finder;
 
@@ -66,17 +66,9 @@ final readonly class SourceAnalyzer
 
         /** @var array<string, array{methods: int, ncloc: int, cyclomaticTotal: int, cyclomaticMax: int, cognitiveTotal: int, cognitiveMax: int, cognitiveHotspots: int}> $complexityAccum */
         $complexityAccum = [];
-        /** @var array<string, array{typed: int, total: int}> $typeAccum */
-        $typeAccum = [];
-
-        $paramsTyped = 0;
-        $paramsTotal = 0;
-        $returnsTyped = 0;
-        $returnsTotal = 0;
-        $propertiesTyped = 0;
-        $propertiesTotal = 0;
-        $constantsTyped = 0;
-        $constantsTotal = 0;
+        /** @var array<string, TypeBucket> $typeItems */
+        $typeItems = [];
+        $projectTypes = TypeCoverageMetrics::empty();
 
         foreach ($files as $filePath) {
             $code = file_get_contents($filePath);
@@ -173,31 +165,14 @@ final readonly class SourceAnalyzer
                 ];
             }
 
-            $typeCounts = $this->typeCoverageCalculator->calculateFile($ast);
-            $paramsTyped += $typeCounts['params']['typed'];
-            $paramsTotal += $typeCounts['params']['total'];
-            $returnsTyped += $typeCounts['returns']['typed'];
-            $returnsTotal += $typeCounts['returns']['total'];
-            $propertiesTyped += $typeCounts['properties']['typed'];
-            $propertiesTotal += $typeCounts['properties']['total'];
-            $constantsTyped += $typeCounts['constants']['typed'];
-            $constantsTotal += $typeCounts['constants']['total'];
+            $fileTypes = $this->typeCoverageCalculator->calculateFile($ast);
+            $projectTypes = $projectTypes->add($fileTypes);
 
-            $fileTypeTyped = $typeCounts['params']['typed']
-                + $typeCounts['returns']['typed']
-                + $typeCounts['properties']['typed']
-                + $typeCounts['constants']['typed'];
-            $fileTypeTotal = $typeCounts['params']['total']
-                + $typeCounts['returns']['total']
-                + $typeCounts['properties']['total']
-                + $typeCounts['constants']['total'];
-
-            if ($fileTypeTotal > 0) {
-                $existingTypes = $typeAccum[$key] ?? ['typed' => 0, 'total' => 0];
-                $typeAccum[$key] = [
-                    'typed' => $existingTypes['typed'] + $fileTypeTyped,
-                    'total' => $existingTypes['total'] + $fileTypeTotal,
-                ];
+            if ($fileTypes->total > 0) {
+                $fileBucket = new TypeBucket($fileTypes->typed, $fileTypes->total);
+                $typeItems[$key] = isset($typeItems[$key])
+                    ? $typeItems[$key]->add($fileBucket)
+                    : $fileBucket;
             }
         }
 
@@ -243,27 +218,10 @@ final readonly class SourceAnalyzer
             items: $complexityItems,
         );
 
-        $typeItems = [];
-        foreach ($typeAccum as $key => $acc) {
-            $typeItems[$key] = new TypeBucket(
-                typed: $acc['typed'],
-                total: $acc['total'],
-            );
-        }
         ksort($typeItems);
 
-        $overallTypeTyped = $paramsTyped + $returnsTyped + $propertiesTyped + $constantsTyped;
-        $overallTypeTotal = $paramsTotal + $returnsTotal + $propertiesTotal + $constantsTotal;
-
         $typeSummary = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
-                typed: $overallTypeTyped,
-                total: $overallTypeTotal,
-                params: new TypeBucket($paramsTyped, $paramsTotal),
-                returns: new TypeBucket($returnsTyped, $returnsTotal),
-                properties: new TypeBucket($propertiesTyped, $propertiesTotal),
-                constants: new TypeBucket($constantsTyped, $constantsTotal),
-            ),
+            project: $projectTypes,
             items: $typeItems,
         );
 

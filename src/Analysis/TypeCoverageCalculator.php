@@ -10,6 +10,8 @@ use PhpParser\Node\Stmt\ClassConst;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\NodeFinder;
+use Sebb\QualityNotes\Types\TypeBucket;
+use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 
 final readonly class TypeCoverageCalculator
 {
@@ -22,15 +24,8 @@ final readonly class TypeCoverageCalculator
 
     /**
      * @param array<array-key, Stmt> $stmts
-     *
-     * @return array{
-     *     params: array{typed: int, total: int},
-     *     returns: array{typed: int, total: int},
-     *     properties: array{typed: int, total: int},
-     *     constants: array{typed: int, total: int},
-     * }
      */
-    public function calculateFile(array $stmts): array
+    public function calculateFile(array $stmts): TypeCoverageMetrics
     {
         $paramsTyped = 0;
         $paramsTotal = 0;
@@ -84,11 +79,11 @@ final readonly class TypeCoverageCalculator
             }
         }
 
-        return [
-            'params' => ['typed' => $paramsTyped, 'total' => $paramsTotal],
-            'returns' => ['typed' => $returnsTyped, 'total' => $returnsTotal],
-            'properties' => ['typed' => $propertiesTyped, 'total' => $propertiesTotal],
-            'constants' => ['typed' => $constantsTyped, 'total' => $constantsTotal],
-        ];
+        return TypeCoverageMetrics::fromBuckets(
+            params: new TypeBucket($paramsTyped, $paramsTotal),
+            returns: new TypeBucket($returnsTyped, $returnsTotal),
+            properties: new TypeBucket($propertiesTyped, $propertiesTotal),
+            constants: new TypeBucket($constantsTyped, $constantsTotal),
+        );
     }
 }

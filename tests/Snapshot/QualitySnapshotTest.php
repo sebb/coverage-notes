@@ -17,7 +17,7 @@ use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Types\TypeBucket;
-use Sebb\QualityNotes\Types\TypeCoverageProjectMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
 
 final class QualitySnapshotTest extends TestCase
@@ -203,7 +203,7 @@ final class QualitySnapshotTest extends TestCase
             ],
         );
         $types = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 9,
                 total: 10,
                 params: new TypeBucket(4, 5),
@@ -264,7 +264,7 @@ final class QualitySnapshotTest extends TestCase
             cyclomatic: new ComplexityDistribution(total: 1, avg: 1.0, max: 1),
             cognitive: new ComplexityDistribution(total: 0, avg: 0.0, max: 0, hotspots: 0),
         ));
-        $types = new TypeCoverageSummary(new TypeCoverageProjectMetrics(
+        $types = new TypeCoverageSummary(new TypeCoverageMetrics(
             typed: 2,
             total: 2,
             params: new TypeBucket(1, 1),

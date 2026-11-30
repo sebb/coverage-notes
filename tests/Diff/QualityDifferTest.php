@@ -16,7 +16,7 @@ use Sebb\QualityNotes\Diff\CoverageDiffer;
 use Sebb\QualityNotes\Diff\ItemChangeType;
 use Sebb\QualityNotes\Diff\TypeCoverageDiffer;
 use Sebb\QualityNotes\Types\TypeBucket;
-use Sebb\QualityNotes\Types\TypeCoverageProjectMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
 
 final class QualityDifferTest extends TestCase
@@ -91,7 +91,7 @@ final class QualityDifferTest extends TestCase
     public function testTypeCoverageDifferAndCoverageCrapDeltas(): void
     {
         $typeBase = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 16,
                 total: 20,
                 params: new TypeBucket(8, 10),
@@ -105,7 +105,7 @@ final class QualityDifferTest extends TestCase
         );
 
         $typeCurr = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 19,
                 total: 20,
                 params: new TypeBucket(10, 10),
@@ -174,7 +174,7 @@ final class QualityDifferTest extends TestCase
         self::assertSame([], $complexityNoBase->changedItems);
 
         $typeBase = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 7,
                 total: 10,
                 params: new TypeBucket(3, 5),
@@ -189,7 +189,7 @@ final class QualityDifferTest extends TestCase
             ],
         );
         $typeCurr = new TypeCoverageSummary(
-            project: new TypeCoverageProjectMetrics(
+            project: new TypeCoverageMetrics(
                 typed: 8,
                 total: 10,
                 params: new TypeBucket(4, 5),
