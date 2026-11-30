@@ -32,4 +32,11 @@ final readonly class TypeBucket
             total: $this->total + $other->total,
         );
     }
+
+    public function equals(self $other): bool
+    {
+        return $this->typed === $other->typed
+            && $this->total === $other->total
+            && $this->percentage === $other->percentage;
+    }
 }

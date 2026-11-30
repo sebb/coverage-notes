@@ -13,4 +13,12 @@ final readonly class ComplexityItemMetrics
         public ComplexityDistribution $cognitive,
     ) {
     }
+
+    public function equals(self $other): bool
+    {
+        return $this->methods === $other->methods
+            && $this->ncloc === $other->ncloc
+            && $this->cyclomatic->equals($other->cyclomatic)
+            && $this->cognitive->equals($other->cognitive);
+    }
 }

@@ -13,4 +13,12 @@ final readonly class ComplexityDistribution
         public ?int $hotspots = null,
     ) {
     }
+
+    public function equals(self $other): bool
+    {
+        return $this->total === $other->total
+            && $this->avg === $other->avg
+            && $this->max === $other->max
+            && $this->hotspots === $other->hotspots;
+    }
 }

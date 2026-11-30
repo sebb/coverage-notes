@@ -28,4 +28,13 @@ final readonly class ItemMetrics
 
         return round(($covered / $statements) * 100, 2);
     }
+
+    public function equals(self $other): bool
+    {
+        return $this->statements === $other->statements
+            && $this->covered === $other->covered
+            && $this->percentage === $other->percentage
+            && $this->maxCrap === $other->maxCrap
+            && $this->crapHotspots === $other->crapHotspots;
+    }
 }

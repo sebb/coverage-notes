@@ -56,14 +56,7 @@ final readonly class TypeCoverageDiffer
                 continue;
             }
 
-            if (
-                $baseItem !== null
-                && (
-                    $baseItem->percentage !== $currItem->percentage
-                    || $baseItem->typed !== $currItem->typed
-                    || $baseItem->total !== $currItem->total
-                )
-            ) {
+            if ($baseItem !== null && !$baseItem->equals($currItem)) {
                 $changedItems[$key] = new TypeCoverageItemDiff(
                     name: $key,
                     type: ItemChangeType::Modified,

@@ -56,18 +56,7 @@ final readonly class ComplexityDiffer
                 continue;
             }
 
-            if (
-                $baseItem !== null
-                && (
-                    $baseItem->methods !== $currItem->methods
-                    || $baseItem->ncloc !== $currItem->ncloc
-                    || $baseItem->cognitive->total !== $currItem->cognitive->total
-                    || $baseItem->cognitive->max !== $currItem->cognitive->max
-                    || $baseItem->cognitive->hotspots !== $currItem->cognitive->hotspots
-                    || $baseItem->cyclomatic->total !== $currItem->cyclomatic->total
-                    || $baseItem->cyclomatic->max !== $currItem->cyclomatic->max
-                )
-            ) {
+            if ($baseItem !== null && !$baseItem->equals($currItem)) {
                 $changedItems[$key] = new ComplexityItemDiff(
                     name: $key,
                     type: ItemChangeType::Modified,
