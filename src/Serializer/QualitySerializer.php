@@ -94,6 +94,8 @@ final readonly class QualitySerializer
         return new QualitySnapshot(
             version: $snapshot->version,
             coverage: $snapshot->coverage,
+            complexity: $snapshot->complexity,
+            types: $snapshot->types,
             extra: $extra,
         );
     }

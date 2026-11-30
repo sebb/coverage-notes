@@ -76,6 +76,15 @@ final readonly class BackfillCommand
         $runAst = $source !== [];
 
         $storage = $this->storage ?? new GitNotesStorage();
+        $repositoryRoot = $storage->getRepositoryRoot();
+
+        try {
+            $normalizedSources = $runAst ? $this->normalizeSourcePaths($source, $repositoryRoot) : [];
+        } catch (InvalidArgumentException $e) {
+            $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
+
+            return Command::FAILURE;
+        }
 
         try {
             if ($fetch && !$storage->fetchNotes($ref, $remote)) {
@@ -124,8 +133,6 @@ final readonly class BackfillCommand
         if ($targets === []) {
             $output->writeln('<info>All inspected commits already have quality notes.</info>');
         } else {
-            $repositoryRoot = $storage->getRepositoryRoot();
-
             foreach ($targets as $entry) {
                 $worktreeDir = sys_get_temp_dir() . '/quality-notes-worktree-' . bin2hex(random_bytes(6));
 
@@ -156,8 +163,8 @@ final readonly class BackfillCommand
                     $analysis = null;
                     if ($runAst) {
                         $existingSources = array_values(array_filter(
-                            $source,
-                            static fn (string $path): bool => file_exists($worktreeDir . '/' . ltrim($path, '/')),
+                            $normalizedSources,
+                            static fn (string $path): bool => file_exists($path === '.' ? $worktreeDir : $worktreeDir . '/' . $path),
                         ));
 
                         if ($existingSources !== []) {
@@ -253,5 +260,59 @@ final readonly class BackfillCommand
     private function fileHash(string $path): ?string
     {
         return is_file($path) ? (md5_file($path) ?: null) : null;
+    }
+
+    /**
+     * @param list<string> $source
+     *
+     * @return list<string>
+     */
+    private function normalizeSourcePaths(array $source, string $repositoryRoot): array
+    {
+        $normalizedRoot = rtrim(str_replace('\\', '/', $repositoryRoot), '/');
+        $realRoot = realpath($normalizedRoot);
+        $normalizedRealRoot = $realRoot !== false ? rtrim(str_replace('\\', '/', $realRoot), '/') : null;
+        $roots = array_values(array_unique(array_filter(
+            [$normalizedRoot, $normalizedRealRoot],
+            static fn (?string $root): bool => $root !== null && $root !== '',
+        )));
+
+        $normalized = [];
+
+        foreach ($source as $rawPath) {
+            $candidate = str_replace('\\', '/', $rawPath);
+            if (str_starts_with($candidate, '/') || preg_match('/^[A-Za-z]:\//', $candidate) === 1) {
+                $resolved = realpath($candidate);
+                $checkPath = $resolved !== false ? str_replace('\\', '/', $resolved) : rtrim($candidate, '/');
+                $relative = null;
+
+                foreach ($roots as $root) {
+                    if ($checkPath === $root) {
+                        $relative = '.';
+                        break;
+                    }
+
+                    if (str_starts_with($checkPath, $root . '/')) {
+                        $relative = substr($checkPath, strlen($root) + 1);
+                        break;
+                    }
+                }
+
+                if ($relative === null) {
+                    throw new InvalidArgumentException(sprintf('Source path "%s" must be inside the repository root.', $rawPath));
+                }
+            } else {
+                $relative = $candidate;
+            }
+
+            if (preg_match('#(^|/)\.\.(/|$)#', $relative) === 1) {
+                throw new InvalidArgumentException(sprintf('Source path "%s" cannot traverse outside the repository root.', $rawPath));
+            }
+
+            $cleaned = trim((string) preg_replace('#^(\./)+#', '', $relative), '/');
+            $normalized[] = $cleaned === '' ? '.' : $cleaned;
+        }
+
+        return $normalized;
     }
 }

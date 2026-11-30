@@ -131,7 +131,7 @@ final readonly class SourceAnalyzer
                 $cyclomatic = $this->cyclomaticCalculator->calculateMethod($function->stmts);
                 $cognitive = $this->cognitiveCalculator->calculateMethod(
                     $function->stmts,
-                    $function->name->toString(),
+                    $function->namespacedName?->toString() ?? $function->name->toString(),
                     isMethod: false,
                 );
 
@@ -350,7 +350,10 @@ final readonly class SourceAnalyzer
                 continue;
             }
 
-            $lines[$token->line] = true;
+            $newlineCount = substr_count($token->text, "\n");
+            for ($offset = 0; $offset <= $newlineCount; ++$offset) {
+                $lines[$token->line + $offset] = true;
+            }
         }
 
         return count($lines);

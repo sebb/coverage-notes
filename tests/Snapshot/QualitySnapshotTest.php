@@ -231,5 +231,64 @@ final class QualitySnapshotTest extends TestCase
         $astOnly = new QualitySnapshot(complexity: $complexity, types: $types);
         $merged = $coverageOnly->merge($astOnly);
         self::assertEquals($full, $merged);
+
+        // Unknown top-level keys must preserve all three typed sections during deserialization and merge
+        $fullWithExtraJson = $serializer->serializeSnapshot(new QualitySnapshot(
+            coverage: $coverage,
+            complexity: $complexity,
+            types: $types,
+            extra: ['duplication' => ['percentage' => 2.5], 'future_metric' => 123],
+        ));
+        $deserializedWithExtra = $serializer->deserializeSnapshot($fullWithExtraJson);
+        self::assertEquals($coverage, $deserializedWithExtra->coverage);
+        self::assertEquals($complexity, $deserializedWithExtra->complexity);
+        self::assertEquals($types, $deserializedWithExtra->types);
+        self::assertArrayHasKey('duplication', $deserializedWithExtra->extra);
+        self::assertSame(123, $deserializedWithExtra->extra['future_metric']);
+
+        $reMergedJson = $serializer->serializeSnapshot($deserializedWithExtra->merge(new QualitySnapshot()));
+        $reMergedDecoded = json_decode($reMergedJson, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($reMergedDecoded);
+        self::assertEqualsCanonicalizing(['version', 'coverage', 'complexity', 'types', 'duplication', 'future_metric'], array_keys($reMergedDecoded));
+    }
+
+    public function testAllMetricSectionCasesAreHandledBySnapshotAndSerializer(): void
+    {
+        $serializer = new QualitySerializer();
+        $coverage = new CoverageSummary(new ItemMetrics(10, 8));
+        $complexity = new ComplexitySummary(new ComplexityProjectMetrics(
+            files: 1,
+            classes: 1,
+            methods: 1,
+            ncloc: 10,
+            cyclomatic: new ComplexityDistribution(total: 1, avg: 1.0, max: 1),
+            cognitive: new ComplexityDistribution(total: 0, avg: 0.0, max: 0, hotspots: 0),
+        ));
+        $types = new TypeCoverageSummary(new TypeCoverageProjectMetrics(
+            typed: 2,
+            total: 2,
+            params: new TypeBucket(1, 1),
+            returns: new TypeBucket(1, 1),
+            properties: new TypeBucket(0, 0),
+            constants: new TypeBucket(0, 0),
+        ));
+
+        foreach (MetricSection::cases() as $section) {
+            $single = match ($section) {
+                MetricSection::Coverage => new QualitySnapshot(coverage: $coverage),
+                MetricSection::Complexity => new QualitySnapshot(complexity: $complexity),
+                MetricSection::Types => new QualitySnapshot(types: $types),
+            };
+
+            self::assertTrue($single->hasSection($section));
+            self::assertFalse($single->isEmpty());
+
+            $merged = (new QualitySnapshot())->merge($single);
+            self::assertTrue($merged->hasSection($section));
+
+            $roundTripped = $serializer->deserializeSnapshot($serializer->serializeSnapshot($single));
+            self::assertTrue($roundTripped->hasSection($section));
+            self::assertSame([], $roundTripped->extra);
+        }
     }
 }

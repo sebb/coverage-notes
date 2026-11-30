@@ -30,6 +30,7 @@ use PhpParser\Node\Stmt\Do_;
 use PhpParser\Node\Stmt\Else_;
 use PhpParser\Node\Stmt\For_;
 use PhpParser\Node\Stmt\Foreach_;
+use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\Goto_;
 use PhpParser\Node\Stmt\If_;
 use PhpParser\Node\Stmt\Switch_;
@@ -121,7 +122,7 @@ final readonly class CognitiveComplexityCalculator
                 + $this->visitValue($node->else, $nesting + 1, $functionName, $isMethod, null),
             Closure::class => $this->visitValue($node->stmts, $nesting + 1, $functionName, $isMethod, null),
             ArrowFunction::class => $this->visitValue($node->expr, $nesting + 1, $functionName, $isMethod, null),
-            Class_::class => $this->visitValue($node->stmts, $nesting + 1, null, true, null),
+            Class_::class, Function_::class => 0,
             Goto_::class => 1,
             Break_::class, Continue_::class => $node->num instanceof Int_ && $node->num->value > 1 ? 1 : 0,
             BooleanAnd::class, LogicalAnd::class => $this->visitBooleanOp($node, 'and', $nesting, $functionName, $isMethod, $lastBooleanKind),
@@ -190,7 +191,12 @@ final readonly class CognitiveComplexityCalculator
         ?string $functionName,
         bool $isMethod,
     ): int {
-        if (count($else->stmts) === 1 && $else->stmts[0] instanceof If_) {
+        if (
+            count($else->stmts) === 1
+            && $else->stmts[0] instanceof If_
+            && $else->getEndTokenPos() >= 0
+            && $else->getEndTokenPos() === $else->stmts[0]->getEndTokenPos()
+        ) {
             return $this->visitIf($else->stmts[0], $nesting, $functionName, $isMethod, isElseIf: true);
         }
 
@@ -203,7 +209,7 @@ final readonly class CognitiveComplexityCalculator
             return false;
         }
 
-        $target = strtolower($functionName);
+        $target = strtolower(ltrim($functionName, '\\'));
 
         if ($isMethod && $node instanceof MethodCall) {
             return $node->var instanceof Variable
@@ -219,9 +225,13 @@ final readonly class CognitiveComplexityCalculator
                 && strtolower($node->name->toString()) === $target;
         }
 
-        if (!$isMethod && $node instanceof FuncCall) {
-            return $node->name instanceof Name
-                && strtolower($node->name->getLast()) === $target;
+        if (!$isMethod && $node instanceof FuncCall && $node->name instanceof Name) {
+            $resolvedName = $node->name->getAttribute('namespacedName');
+            $calledName = $resolvedName instanceof Name
+                ? $resolvedName->toString()
+                : $node->name->toString();
+
+            return strtolower(ltrim($calledName, '\\')) === $target;
         }
 
         return false;

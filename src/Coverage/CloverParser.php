@@ -154,8 +154,17 @@ final readonly class CloverParser
         }
 
         $filePath = str_replace('\\', '/', (string) $fileNode['name']);
-        if ($normalizedRoot !== null && str_starts_with($filePath, $normalizedRoot)) {
-            return substr($filePath, strlen($normalizedRoot));
+        if ($normalizedRoot !== null) {
+            $realRoot = realpath(rtrim($normalizedRoot, '/'));
+            $realPrefix = $realRoot !== false ? rtrim(str_replace('\\', '/', $realRoot), '/') . '/' : null;
+
+            if (str_starts_with($filePath, $normalizedRoot)) {
+                return substr($filePath, strlen($normalizedRoot));
+            }
+
+            if ($realPrefix !== null && str_starts_with($filePath, $realPrefix)) {
+                return substr($filePath, strlen($realPrefix));
+            }
         }
 
         return $filePath;

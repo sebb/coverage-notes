@@ -773,6 +773,27 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertStringContainsString('Cognitive Complexity:', $compareTester->getDisplay());
         self::assertStringNotContainsString('Overall Coverage:', $compareTester->getDisplay());
 
+        // Mismatched quality gates without their corresponding collector fail cleanly
+        $covGateWithoutCloverExit = $compareTester->execute([
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->tempRepoDir,
+            '--max-drop' => '0',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::FAILURE, $covGateWithoutCloverExit);
+        self::assertStringContainsString('require --clover', $compareTester->getDisplay());
+
+        $astGateWithoutSourceExit = $compareTester->execute([
+            '--clover' => $cloverCurr,
+            '--base' => 'origin/main',
+            '--workspace' => $this->tempRepoDir,
+            '--max-cognitive-complexity' => '5',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::FAILURE, $astGateWithoutSourceExit);
+        self::assertStringContainsString('require --source', $compareTester->getDisplay());
+
         // Source-only record works without --clover
         $sourceOnlyExit = $recordTester->execute([
             '--source' => ['src'],

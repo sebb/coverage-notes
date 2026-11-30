@@ -7,6 +7,8 @@ namespace Sebb\QualityNotes\Tests\Analysis;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PHPUnit\Framework\TestCase;
 use Sebb\QualityNotes\Analysis\CognitiveComplexityCalculator;
@@ -108,12 +110,31 @@ final class ComplexityCalculatorTest extends TestCase
         self::assertSame(6, $cog);
     }
 
-    public function testHybridElseIfAndElseIfFlattening(): void
+    public function testHybridElseIfAndBracedElseIfDifference(): void
     {
-        [$cyc, $cog] = $this->measureMethod(<<<'PHP'
+        [$hybridCyc, $hybridCog] = $this->measureMethod(<<<'PHP'
         <?php
         class Demo {
-            public function branch(bool $a, bool $b, bool $c): int
+            public function branch(bool $a, bool $b): int
+            {
+                if ($a) {
+                    return 1;
+                } else if ($b) {
+                    return 2;
+                }
+
+                return 0;
+            }
+        }
+        PHP);
+
+        self::assertSame(3, $hybridCyc);
+        self::assertSame(2, $hybridCog);
+
+        [$bracedCyc, $bracedCog] = $this->measureMethod(<<<'PHP'
+        <?php
+        class Demo {
+            public function bracedBranch(bool $a, bool $b, bool $c): int
             {
                 if ($a) {
                     return 1;
@@ -130,8 +151,31 @@ final class ComplexityCalculatorTest extends TestCase
         }
         PHP);
 
-        self::assertSame(4, $cyc);
-        self::assertSame(4, $cog);
+        // SonarSource: if (+1) + elseif (+1) + else (+1) + nested if (+1 +1 nesting=2) + inner else (+1) = 6
+        self::assertSame(4, $bracedCyc);
+        self::assertSame(6, $bracedCog);
+
+        [$bracedSimpleCyc, $bracedSimpleCog] = $this->measureMethod(<<<'PHP'
+        <?php
+        class Demo {
+            public function bracedSimple(bool $a, bool $b): int
+            {
+                if ($a) {
+                    return 1;
+                } else {
+                    if ($b) {
+                        return 2;
+                    }
+                }
+
+                return 0;
+            }
+        }
+        PHP);
+
+        // SonarSource: if (+1) + else (+1) + nested if (+2) = 4
+        self::assertSame(3, $bracedSimpleCyc);
+        self::assertSame(4, $bracedSimpleCog);
     }
 
     public function testBooleanOperatorSequences(): void
@@ -252,6 +296,7 @@ final class ComplexityCalculatorTest extends TestCase
                     ++$n;
                 } while ($n < 0);
 
+                // Anonymous class method is scored independently by SourceAnalyzer, not counted inside walk()
                 $helper = new class {
                     public function check(bool $flag): int
                     {
@@ -272,8 +317,67 @@ final class ComplexityCalculatorTest extends TestCase
         }
         PHP);
 
-        self::assertSame(5, $cyc);
-        self::assertSame(6, $cog);
+        self::assertSame(4, $cyc);
+        self::assertSame(4, $cog);
+    }
+
+    public function testNestedNamedFunctionDoesNotDoubleCount(): void
+    {
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast = $parser->parse(<<<'PHP'
+        <?php
+        function outer(bool $a): int
+        {
+            function inner(bool $b): int
+            {
+                return $b ? 1 : 0;
+            }
+
+            return ($a ? 1 : 0) + inner($a);
+        }
+        PHP);
+        self::assertNotNull($ast);
+
+        $functions = (new NodeFinder())->findInstanceOf($ast, Function_::class);
+        self::assertCount(2, $functions);
+
+        // outer: only counts its own ternary (+1); inner is NOT included inside outer
+        self::assertSame(2, $this->cyclomatic->calculateMethod($functions[0]->stmts));
+        self::assertSame(1, $this->cognitive->calculateMethod($functions[0]->stmts, null, isMethod: false));
+
+        // inner: counts its own ternary (+1)
+        self::assertSame(2, $this->cyclomatic->calculateMethod($functions[1]->stmts));
+        self::assertSame(1, $this->cognitive->calculateMethod($functions[1]->stmts, 'inner', isMethod: false));
+    }
+
+    public function testCrossNamespaceFunctionCallIsNotCountedAsRecursion(): void
+    {
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast = $parser->parse(<<<'PHP'
+        <?php
+
+        namespace A;
+
+        function f(int $n): int
+        {
+            return \B\f($n) + f($n - 1) + \A\f($n - 2);
+        }
+        PHP);
+        self::assertNotNull($ast);
+
+        $traverser = new NodeTraverser();
+        $traverser->addVisitor(new NameResolver());
+        /** @var array<array-key, \PhpParser\Node\Stmt> $resolved */
+        $resolved = $traverser->traverse($ast);
+
+        $fn = (new NodeFinder())->findFirstInstanceOf($resolved, Function_::class);
+        self::assertInstanceOf(Function_::class, $fn);
+
+        // Only f() and \A\f() match A\f; \B\f() does not
+        self::assertSame(
+            2,
+            $this->cognitive->calculateMethod($fn->stmts, $fn->namespacedName?->toString(), isMethod: false),
+        );
     }
 
     /**

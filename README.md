@@ -92,8 +92,8 @@ In the default `auto` mode, the action:
 | Input | Default | Description |
 | :--- | :--- | :--- |
 | `mode` | `auto` | `auto`, `compare`, or `record` |
-| `clover-file` | `coverage.xml` | Path to the Clover XML coverage report (set to `''` for AST-only analysis) |
-| `source` | `''` | PHP source files or directories to analyze (space-, comma-, or newline-separated) |
+| `clover-file` | `''` | Path to the Clover XML coverage report (optional) |
+| `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
 | `base-branch` | `main` | Base branch name to compare against and record on in `auto` mode |
 | `strategy` | `merge-base` | Baseline lookup strategy: `merge-base` or `direct` |
 | `fail-under` | `''` | Minimum required overall coverage percentage |
@@ -207,7 +207,7 @@ Populate missing quality notes on recent commits or a double-/triple-dot commit 
 ```bash
 bin/quality-notes backfill --limit=10 --push
 bin/quality-notes backfill --source=src --limit=50 --push
-bin/quality-notes backfill v0.1.0..v0.2.0 --clover=coverage.xml --source=src --push
+bin/quality-notes backfill v0.1.0..v0.2.0 --command='XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=coverage.xml' --clover=coverage.xml --source=src --push
 ```
 
 Arguments:

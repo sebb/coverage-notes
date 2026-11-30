@@ -63,13 +63,52 @@ final class TypeCoverageCalculatorTest extends TestCase
 
         $counts = (new TypeCoverageCalculator())->calculateFile($ast);
 
-        // Params: ctorTypedParam (T), ctorUntypedParam (U), $a (T), $b (T), $c (U), $x in missingReturn (U), $x in standalone (T), $y in standalone (U) -> 4/8
-        self::assertSame(['typed' => 4, 'total' => 8], $counts['params']);
-        // Returns: doWork (T), missingReturn (U), standalone (T); __construct/__destruct/__clone excluded -> 2/3
-        self::assertSame(['typed' => 2, 'total' => 3], $counts['returns']);
+        // Params: ctorTypedParam (T), ctorUntypedParam (U), $a (T), $b (T), $c (U), $x in arrow (U), $x in missingReturn (U), $x in standalone (T), $y in standalone (U) -> 4/9
+        self::assertSame(['typed' => 4, 'total' => 9], $counts['params']);
+        // Returns: doWork (T), arrow (U), missingReturn (U), standalone (T); __construct/__destruct/__clone excluded -> 2/4
+        self::assertSame(['typed' => 2, 'total' => 4], $counts['returns']);
         // Properties: $typedProp (T), $untypedPropA (U), $untypedPropB (U), $promotedTyped (T), $promotedUntyped (U) -> 2/5
         self::assertSame(['typed' => 2, 'total' => 5], $counts['properties']);
         // Constants: TYPED_CONST (T), UNTYPED_CONST (U) -> 1/2
         self::assertSame(['typed' => 1, 'total' => 2], $counts['constants']);
+    }
+
+    public function testCountsClosuresArrowFunctionsNullableIntersectionVoidAndNever(): void
+    {
+        $code = <<<'PHP'
+        <?php
+
+        final class Advanced
+        {
+            public function handle(
+                ?int $nullable,
+                int|string $union,
+                \Countable&\Iterator $intersection,
+            ): void {
+                $closure = static function (string $typed, $untyped): int {
+                    return strlen($typed) + (int) $untyped;
+                };
+                $typedArrow = fn (int $n): ?string => $n > 0 ? 'ok' : null;
+                $closure('a', 1);
+                $typedArrow(1);
+            }
+
+            public function abort(): never
+            {
+                throw new \RuntimeException('abort');
+            }
+        }
+        PHP;
+
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast = $parser->parse($code);
+        self::assertNotNull($ast);
+
+        $counts = (new TypeCoverageCalculator())->calculateFile($ast);
+
+        // Params: $nullable (T), $union (T), $intersection (T), $typed (T), $untyped (U), $n (T) -> 5/6
+        self::assertSame(['typed' => 5, 'total' => 6], $counts['params']);
+        // Returns: handle(): void (T), closure(): int (T), arrow(): ?string (T), abort(): never (T) -> 4/4
+        self::assertSame(['typed' => 4, 'total' => 4], $counts['returns']);
     }
 }

@@ -14,12 +14,12 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 final readonly class ConsoleFormatter
 {
-    public function render(QualityDiff $diff, OutputInterface $output, int $commitsBehind = 0): void
+    public function render(QualityDiff $diff, OutputInterface $output): void
     {
         $hasPreviousSection = false;
 
         if ($diff->coverage !== null) {
-            $this->renderCoverage($diff->coverage, $output, $commitsBehind);
+            $this->renderCoverage($diff->coverage, $output);
             $hasPreviousSection = true;
         }
 
@@ -27,7 +27,7 @@ final readonly class ConsoleFormatter
             if ($hasPreviousSection) {
                 $output->writeln('');
             }
-            $this->renderComplexity($diff->complexity, $output, $commitsBehind);
+            $this->renderComplexity($diff->complexity, $output);
             $hasPreviousSection = true;
         }
 
@@ -35,11 +35,11 @@ final readonly class ConsoleFormatter
             if ($hasPreviousSection) {
                 $output->writeln('');
             }
-            $this->renderTypes($diff->types, $output, $commitsBehind);
+            $this->renderTypes($diff->types, $output);
         }
     }
 
-    private function renderCoverage(CoverageDiff $diff, OutputInterface $output, int $commitsBehind): void
+    private function renderCoverage(CoverageDiff $diff, OutputInterface $output): void
     {
         $project = $diff->current->project;
         $crapSuffix = '';
@@ -63,7 +63,7 @@ final readonly class ConsoleFormatter
         }
 
         $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
-        $effectiveBehind = $commitsBehind > 0 ? $commitsBehind : $diff->commitsBehindTarget;
+        $effectiveBehind = $diff->commitsBehindTarget;
         $behindNote = $effectiveBehind > 0 ? sprintf(' (%d commit%s behind target)', $effectiveBehind, $effectiveBehind === 1 ? '' : 's') : '';
         $deltaFormatted = $this->formatColoredPercentDelta($diff->projectPercentageDelta ?? 0.0);
 
@@ -122,7 +122,7 @@ final readonly class ConsoleFormatter
         $table->render();
     }
 
-    private function renderComplexity(ComplexityDiff $diff, OutputInterface $output, int $commitsBehind): void
+    private function renderComplexity(ComplexityDiff $diff, OutputInterface $output): void
     {
         $project = $diff->current->project;
 
@@ -140,7 +140,7 @@ final readonly class ConsoleFormatter
         }
 
         $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
-        $effectiveBehind = $commitsBehind > 0 ? $commitsBehind : $diff->commitsBehindTarget;
+        $effectiveBehind = $diff->commitsBehindTarget;
         $behindNote = $effectiveBehind > 0 ? sprintf(' (%d commit%s behind target)', $effectiveBehind, $effectiveBehind === 1 ? '' : 's') : '';
 
         $output->writeln(sprintf(
@@ -206,7 +206,7 @@ final readonly class ConsoleFormatter
         $table->render();
     }
 
-    private function renderTypes(TypeCoverageDiff $diff, OutputInterface $output, int $commitsBehind): void
+    private function renderTypes(TypeCoverageDiff $diff, OutputInterface $output): void
     {
         $project = $diff->current->project;
 
@@ -222,7 +222,7 @@ final readonly class ConsoleFormatter
         }
 
         $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
-        $effectiveBehind = $commitsBehind > 0 ? $commitsBehind : $diff->commitsBehindTarget;
+        $effectiveBehind = $diff->commitsBehindTarget;
         $behindNote = $effectiveBehind > 0 ? sprintf(' (%d commit%s behind target)', $effectiveBehind, $effectiveBehind === 1 ? '' : 's') : '';
 
         $output->writeln(sprintf(

@@ -90,6 +90,18 @@ final readonly class CompareCommand
             return Command::FAILURE;
         }
 
+        if ($clover === null && ($failUnder !== null || $maxDrop !== null || $maxCrap !== null)) {
+            $errorOutput->writeln('<error>Coverage quality gates (--fail-under, --max-drop, --max-crap) require --clover.</error>');
+
+            return Command::FAILURE;
+        }
+
+        if ($source === [] && ($maxCognitiveComplexity !== null || $maxComplexityIncrease !== null || $minTypeCoverage !== null || $maxTypeCoverageDrop !== null)) {
+            $errorOutput->writeln('<error>Complexity and type coverage quality gates (--max-cognitive-complexity, --max-complexity-increase, --min-type-coverage, --max-type-coverage-drop) require --source.</error>');
+
+            return Command::FAILURE;
+        }
+
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
 
         try {
@@ -156,14 +168,9 @@ final readonly class CompareCommand
             types: $typesDiff,
         );
 
-        $commitsBehind = $coverageBaseline->commitsBehindTarget
-            ?? $complexityBaseline->commitsBehindTarget
-            ?? $typesBaseline->commitsBehindTarget
-            ?? 0;
-
         match ($format) {
-            ReportFormat::Console => $this->consoleFormatter->render($qualityDiff, $output, $commitsBehind),
-            ReportFormat::Markdown => $output->write($this->markdownFormatter->format($qualityDiff, $commitsBehind)),
+            ReportFormat::Console => $this->consoleFormatter->render($qualityDiff, $output),
+            ReportFormat::Markdown => $output->write($this->markdownFormatter->format($qualityDiff)),
             ReportFormat::Json => $output->write($this->jsonFormatter->format($qualityDiff)),
         };
 

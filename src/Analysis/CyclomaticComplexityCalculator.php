@@ -16,58 +16,88 @@ use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\MatchArm;
 use PhpParser\Node\Stmt\Case_;
 use PhpParser\Node\Stmt\Catch_;
+use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\Do_;
 use PhpParser\Node\Stmt\ElseIf_;
 use PhpParser\Node\Stmt\For_;
 use PhpParser\Node\Stmt\Foreach_;
+use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\If_;
 use PhpParser\Node\Stmt\While_;
-use PhpParser\NodeFinder;
 
 final readonly class CyclomaticComplexityCalculator
 {
-    public function __construct(
-        private NodeFinder $nodeFinder = new NodeFinder(),
-    ) {
-    }
-
     /**
      * @param array<array-key, Node\Stmt> $stmts
      */
     public function calculateMethod(array $stmts): int
     {
-        $branches = $this->nodeFinder->find($stmts, static function (Node $node): bool {
-            if (
-                $node instanceof If_
-                || $node instanceof ElseIf_
-                || $node instanceof For_
-                || $node instanceof Foreach_
-                || $node instanceof While_
-                || $node instanceof Do_
-                || $node instanceof Catch_
-                || $node instanceof Ternary
-                || $node instanceof Coalesce
-                || $node instanceof AssignCoalesce
-                || $node instanceof BooleanAnd
-                || $node instanceof BooleanOr
-                || $node instanceof LogicalAnd
-                || $node instanceof LogicalOr
-                || $node instanceof LogicalXor
-            ) {
-                return true;
-            }
+        return 1 + $this->visitNodes($stmts);
+    }
 
-            if ($node instanceof Case_) {
-                return $node->cond !== null;
-            }
+    private function visitValue(mixed $value): int
+    {
+        if ($value instanceof Node) {
+            return $this->visitNode($value);
+        }
 
-            if ($node instanceof MatchArm) {
-                return $node->conds !== null;
-            }
+        if (is_array($value)) {
+            return $this->visitNodes($value);
+        }
 
-            return false;
-        });
+        return 0;
+    }
 
-        return 1 + count($branches);
+    /**
+     * @param array<array-key, mixed> $nodes
+     */
+    private function visitNodes(array $nodes): int
+    {
+        $branches = 0;
+
+        foreach ($nodes as $node) {
+            $branches += $this->visitValue($node);
+        }
+
+        return $branches;
+    }
+
+    private function visitNode(Node $node): int
+    {
+        if ($node instanceof Function_ || $node instanceof Class_) {
+            return 0;
+        }
+
+        $branches = $this->isBranchNode($node) ? 1 : 0;
+
+        foreach ($node->getSubNodeNames() as $subNodeName) {
+            $branches += $this->visitValue($node->{$subNodeName});
+        }
+
+        return $branches;
+    }
+
+    private function isBranchNode(Node $node): bool
+    {
+        return match ($node::class) {
+            If_::class,
+            ElseIf_::class,
+            For_::class,
+            Foreach_::class,
+            While_::class,
+            Do_::class,
+            Catch_::class,
+            Ternary::class,
+            Coalesce::class,
+            AssignCoalesce::class,
+            BooleanAnd::class,
+            BooleanOr::class,
+            LogicalAnd::class,
+            LogicalOr::class,
+            LogicalXor::class => true,
+            Case_::class => $node->cond !== null,
+            MatchArm::class => $node->conds !== null,
+            default => false,
+        };
     }
 }

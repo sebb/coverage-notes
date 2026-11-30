@@ -178,4 +178,32 @@ final class CloverParserTest extends TestCase
         self::assertNull($summary->items['App\Merged']->maxCrap);
         self::assertNull($summary->items['App\Merged']->crapHotspots);
     }
+
+    public function testCanonicalizesNonCanonicalWorkspaceRootLikeSourceAnalyzer(): void
+    {
+        $tempDir = sys_get_temp_dir() . '/clover-canonical-' . bin2hex(random_bytes(4));
+        mkdir($tempDir . '/src', 0777, true);
+
+        try {
+            $realDir = str_replace('\\', '/', realpath($tempDir) ?: $tempDir);
+            $xml = <<<XML
+            <?xml version="1.0" encoding="UTF-8"?>
+            <coverage generated="1700000000">
+              <project timestamp="1700000000">
+                <file name="{$realDir}/src/helpers.php">
+                  <metrics statements="10" coveredstatements="8"/>
+                </file>
+                <metrics statements="10" coveredstatements="8"/>
+              </project>
+            </coverage>
+            XML;
+
+            $summary = (new CloverParser())->parseXml($xml, $tempDir . '/src/..');
+            self::assertArrayHasKey('src/helpers.php', $summary->items);
+            self::assertSame(80.0, $summary->items['src/helpers.php']->percentage);
+        } finally {
+            @rmdir($tempDir . '/src');
+            @rmdir($tempDir);
+        }
+    }
 }

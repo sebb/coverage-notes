@@ -97,7 +97,7 @@ final class FormatterTest extends TestCase
         $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'fedcba987654', commitsBehindTarget: 2));
 
         $consoleOutput = new BufferedOutput();
-        (new ConsoleFormatter())->render($diff, $consoleOutput, commitsBehind: 2);
+        (new ConsoleFormatter())->render($diff, $consoleOutput);
         $consoleText = $consoleOutput->fetch();
 
         self::assertStringContainsString('85.00% ➔ 80.00% (-5.00% vs fedcba9 (2 commits behind target) | 80/100 statements)', $consoleText);
@@ -108,7 +108,7 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('App\Service\DroppedService', $consoleText);
         self::assertStringContainsString('was 20/20', $consoleText);
 
-        $markdown = (new MarkdownFormatter())->format($diff, commitsBehind: 2);
+        $markdown = (new MarkdownFormatter())->format($diff);
         self::assertStringContainsString('### 🔴 Coverage: 80.00% (-5.00%)', $markdown);
         self::assertStringContainsString('Down from 85.00% vs `fedcba9` *(2 commits behind target)* · 80/100 statements', $markdown);
         self::assertStringContainsString('| `App\Service\DroppedService` | 70.00% | 🔴 **-20.00%** | 35/50 |', $markdown);
@@ -491,5 +491,47 @@ final class FormatterTest extends TestCase
         $unchangedConsoleText = $unchangedConsole->fetch();
         self::assertStringContainsString('No item-level complexity changes.', $unchangedConsoleText);
         self::assertStringContainsString('No item-level type coverage changes.', $unchangedConsoleText);
+    }
+
+    public function testFormattersPreserveDivergingPerSectionBaselinesAndWalkBackCounts(): void
+    {
+        $covBase = new CoverageSummary(new ItemMetrics(100, 80));
+        $covCurr = new CoverageSummary(new ItemMetrics(100, 85));
+
+        $compSummary = new ComplexitySummary(new ComplexityProjectMetrics(
+            files: 1,
+            classes: 1,
+            methods: 2,
+            ncloc: 20,
+            cyclomatic: new ComplexityDistribution(4, 2.0, 3),
+            cognitive: new ComplexityDistribution(4, 2.0, 3, 0),
+        ));
+        $typesSummary = new TypeCoverageSummary(new TypeCoverageProjectMetrics(
+            typed: 4,
+            total: 4,
+            params: new TypeBucket(2, 2),
+            returns: new TypeBucket(2, 2),
+            properties: new TypeBucket(0, 0),
+            constants: new TypeBucket(0, 0),
+        ));
+
+        $diff = new QualityDiff(
+            coverage: (new CoverageDiffer())->diff($covCurr, $covBase, 'aaa1111000000', commitsBehindTarget: 2),
+            complexity: (new ComplexityDiffer())->diff($compSummary, $compSummary, 'bbb2222000000', commitsBehindTarget: 0),
+            types: (new TypeCoverageDiffer())->diff($typesSummary, $typesSummary, 'bbb2222000000', commitsBehindTarget: 0),
+        );
+
+        $consoleOutput = new BufferedOutput();
+        (new ConsoleFormatter())->render($diff, $consoleOutput);
+        $consoleText = $consoleOutput->fetch();
+        self::assertStringContainsString('vs aaa1111 (2 commits behind target)', $consoleText);
+        self::assertStringContainsString('vs bbb2222 | avg 2.00', $consoleText);
+        self::assertStringContainsString('vs bbb2222 | 4/4 declarations', $consoleText);
+
+        $markdown = (new MarkdownFormatter())->format($diff);
+        self::assertStringContainsString(
+            'Compared against Coverage: `aaa1111` *(2 commits behind target)* · Complexity, Types: `bbb2222`',
+            $markdown,
+        );
     }
 }

@@ -204,4 +204,68 @@ final class SourceAnalyzerTest extends TestCase
         $this->expectExceptionMessage('Failed to parse PHP file');
         $analyzer->analyze([$file]);
     }
+
+    public function testAvoidsDoubleCountingNestedFunctionsAndAnonymousClassesAndCountsMultiLineStringsInNcloc(): void
+    {
+        file_put_contents($this->tempDir . '/src/Multi.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        class FirstClass
+        {
+            public function outer(bool $a): string
+            {
+                function inner(bool $b): int
+                {
+                    if ($b) {
+                        return 1;
+                    }
+
+                    return 0;
+                }
+
+                $anon = new class {
+                    public function check(bool $c): int
+                    {
+                        return $c ? 1 : 0;
+                    }
+                };
+
+                $doc = <<<TXT
+                line1
+                line2
+                line3
+                TXT;
+
+                return $a ? $doc : (string) (inner($a) + $anon->check($a));
+            }
+        }
+
+        class SecondClass
+        {
+        }
+        PHP);
+
+        $result = (new SourceAnalyzer())->analyze(['src/Multi.php'], $this->tempDir);
+
+        // Multiple classes in one file fall back to relative file path
+        self::assertArrayHasKey('src/Multi.php', $result->complexity->items);
+        $item = $result->complexity->items['src/Multi.php'];
+
+        // 3 methods (outer + check + inner), none double-counted:
+        // outer: cyc 2, cog 1 | check: cyc 2, cog 1 | inner: cyc 2, cog 1 -> total cyc 6, total cog 3
+        self::assertSame(3, $item->methods);
+        self::assertSame(6, $item->cyclomatic->total);
+        self::assertSame(3, $item->cognitive->total);
+
+        // Compare against heredoc-only file vs single-line string to verify multi-line token NCLOC
+        file_put_contents($this->tempDir . '/src/OneLine.php', "<?php\n\$x = 'abc';\n");
+        file_put_contents($this->tempDir . '/src/MultiLineStr.php', "<?php\n\$x = <<<TXT\na\nb\nc\nTXT;\n");
+
+        $oneLine = (new SourceAnalyzer())->analyze(['src/OneLine.php'], $this->tempDir)->complexity->project->ncloc;
+        $multiLine = (new SourceAnalyzer())->analyze(['src/MultiLineStr.php'], $this->tempDir)->complexity->project->ncloc;
+        self::assertSame(1, $oneLine);
+        self::assertSame(5, $multiLine);
+    }
 }

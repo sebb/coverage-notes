@@ -16,16 +16,16 @@ use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
 
 final readonly class MarkdownFormatter
 {
-    public function format(QualityDiff $diff, int $commitsBehind = 0): string
+    public function format(QualityDiff $diff): string
     {
         if ($diff->coverage !== null && $diff->complexity === null && $diff->types === null) {
-            return $this->formatCoverageOnly($diff->coverage, $commitsBehind);
+            return $this->formatCoverageOnly($diff->coverage);
         }
 
-        return $this->formatMultiMetric($diff, $commitsBehind);
+        return $this->formatMultiMetric($diff);
     }
 
-    private function formatCoverageOnly(CoverageDiff $diff, int $commitsBehind): string
+    private function formatCoverageOnly(CoverageDiff $diff): string
     {
         $project = $diff->current->project;
         $crapSuffix = '';
@@ -53,6 +53,7 @@ final readonly class MarkdownFormatter
         }
 
         $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
+        $commitsBehind = $diff->commitsBehindTarget;
         $behindSuffix = $commitsBehind > 0 ? sprintf(' *(%d commit%s behind target)*', $commitsBehind, $commitsBehind === 1 ? '' : 's') : '';
         $delta = $diff->projectPercentageDelta ?? 0.0;
         $baselinePercentage = $diff->baseline->project->percentage;
@@ -92,25 +93,16 @@ final readonly class MarkdownFormatter
         return implode("\n", $lines) . "\n";
     }
 
-    private function formatMultiMetric(QualityDiff $diff, int $commitsBehind): string
+    private function formatMultiMetric(QualityDiff $diff): string
     {
-        [$baselineCommit, $effectiveBehind] = $this->resolveBaselineContext($diff, $commitsBehind);
-
-        $lines = ['### 📊 Quality Summary', ''];
-
-        if ($baselineCommit !== null) {
-            $shortCommit = substr($baselineCommit, 0, 7);
-            $behindSuffix = $effectiveBehind > 0
-                ? sprintf(' *(%d commit%s behind target)*', $effectiveBehind, $effectiveBehind === 1 ? '' : 's')
-                : '';
-            $lines[] = sprintf('Compared against `%s`%s', $shortCommit, $behindSuffix);
-        } else {
-            $lines[] = '*No baseline quality note found*';
-        }
-
-        $lines[] = '';
-        $lines[] = '| Metric | Baseline | Current | Change |';
-        $lines[] = '| :--- | ---: | ---: | :--- |';
+        $lines = [
+            '### 📊 Quality Summary',
+            '',
+            $this->formatBaselineHeaderLine($diff),
+            '',
+            '| Metric | Baseline | Current | Change |',
+            '| :--- | ---: | ---: | :--- |',
+        ];
 
         if ($diff->coverage !== null) {
             $lines[] = $this->formatCoverageSummaryRow($diff->coverage);
@@ -541,30 +533,52 @@ final readonly class MarkdownFormatter
         return sprintf('| `%s` | %s | %s | %s |', $escapedName, $pctStr, $changeStr, $declStr);
     }
 
-    /**
-     * @return array{?string, int}
-     */
-    private function resolveBaselineContext(QualityDiff $diff, int $commitsBehind): array
+    private function formatBaselineHeaderLine(QualityDiff $diff): string
     {
-        $sections = array_filter([
-            $diff->coverage,
-            $diff->complexity,
-            $diff->types,
-        ]);
+        /** @var array<string, ?object{baselineCommit: ?string, commitsBehindTarget: int}> $sections */
+        $sections = [
+            'Coverage' => $diff->coverage,
+            'Complexity' => $diff->complexity,
+            'Types' => $diff->types,
+        ];
 
-        $baselineCommit = null;
-        $detectedBehind = 0;
-
-        foreach ($sections as $section) {
-            if ($baselineCommit === null && $section->baselineCommit !== null) {
-                $baselineCommit = $section->baselineCommit;
+        /** @var array<string, array{formatted: string, labels: list<string>}> $groups */
+        $groups = [];
+        foreach ($sections as $label => $section) {
+            if ($section === null || $section->baselineCommit === null) {
+                continue;
             }
 
-            if ($detectedBehind === 0 && $section->commitsBehindTarget > 0) {
-                $detectedBehind = $section->commitsBehindTarget;
+            $key = $section->baselineCommit . ':' . $section->commitsBehindTarget;
+            if (!isset($groups[$key])) {
+                $shortCommit = substr($section->baselineCommit, 0, 7);
+                $behindSuffix = $section->commitsBehindTarget > 0
+                    ? sprintf(' *(%d commit%s behind target)*', $section->commitsBehindTarget, $section->commitsBehindTarget === 1 ? '' : 's')
+                    : '';
+                $groups[$key] = [
+                    'formatted' => sprintf('`%s`%s', $shortCommit, $behindSuffix),
+                    'labels' => [],
+                ];
             }
+
+            $groups[$key]['labels'][] = $label;
         }
 
-        return [$baselineCommit, $commitsBehind > 0 ? $commitsBehind : $detectedBehind];
+        if ($groups === []) {
+            return '*No baseline quality note found*';
+        }
+
+        if (count($groups) === 1) {
+            $onlyGroup = reset($groups);
+
+            return 'Compared against ' . $onlyGroup['formatted'];
+        }
+
+        $parts = [];
+        foreach ($groups as $group) {
+            $parts[] = sprintf('%s: %s', implode(', ', $group['labels']), $group['formatted']);
+        }
+
+        return 'Compared against ' . implode(' · ', $parts);
     }
 }

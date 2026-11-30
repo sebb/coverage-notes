@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Analysis;
 
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\ClassConst;
 use PhpParser\Node\Stmt\ClassMethod;
-use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\NodeFinder;
 
@@ -59,8 +59,8 @@ final readonly class TypeCoverageCalculator
             }
         }
 
-        foreach ($this->nodeFinder->findInstanceOf($stmts, ClassMethod::class) as $method) {
-            foreach ($method->params as $param) {
+        foreach ($this->nodeFinder->findInstanceOf($stmts, FunctionLike::class) as $functionLike) {
+            foreach ($functionLike->getParams() as $param) {
                 if ($param->isPromoted()) {
                     ++$propertiesTotal;
                     if ($param->type !== null) {
@@ -74,24 +74,12 @@ final readonly class TypeCoverageCalculator
                 }
             }
 
-            if (!in_array(strtolower($method->name->toString()), self::RETURNLESS_METHODS, true)) {
-                ++$returnsTotal;
-                if ($method->returnType !== null) {
-                    ++$returnsTyped;
-                }
-            }
-        }
-
-        foreach ($this->nodeFinder->findInstanceOf($stmts, Function_::class) as $function) {
-            foreach ($function->params as $param) {
-                ++$paramsTotal;
-                if ($param->type !== null) {
-                    ++$paramsTyped;
-                }
+            if ($functionLike instanceof ClassMethod && in_array(strtolower($functionLike->name->toString()), self::RETURNLESS_METHODS, true)) {
+                continue;
             }
 
             ++$returnsTotal;
-            if ($function->returnType !== null) {
+            if ($functionLike->getReturnType() !== null) {
                 ++$returnsTyped;
             }
         }

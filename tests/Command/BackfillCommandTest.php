@@ -498,6 +498,34 @@ final class BackfillCommandTest extends TestCase
         self::assertNotNull($mergedNote2?->coverage);
         self::assertSame(90.0, $mergedNote2->coverage->project->percentage);
         self::assertNotNull($mergedNote2->complexity);
+
+        // Absolute --source path inside repo root is normalized cleanly with --force
+        $absExit = $tester->execute([
+            '--source' => [$this->tempRepoDir . '/src'],
+            '--limit' => '1',
+            '--force' => true,
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $absExit);
+        self::assertStringContainsString('Recorded quality note on', $tester->getDisplay());
+
+        // Absolute --source path outside repo root fails cleanly
+        $outsideAbsExit = $tester->execute([
+            '--source' => ['/outside/repo/src'],
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::FAILURE, $outsideAbsExit);
+        self::assertStringContainsString('must be inside the repository root', $tester->getDisplay());
+
+        // Path traversal escaping repo root fails cleanly
+        $traversalExit = $tester->execute([
+            '--source' => ['../escape/src'],
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::FAILURE, $traversalExit);
+        self::assertStringContainsString('cannot traverse outside the repository root', $tester->getDisplay());
     }
 
     /**
