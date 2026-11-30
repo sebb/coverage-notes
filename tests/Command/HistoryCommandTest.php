@@ -373,13 +373,19 @@ final class HistoryCommandTest extends TestCase
             types: $types(8, 10),
         ));
 
-        // Commit 2: AST-only backfill (no coverage; cog max 6 -> -2, types 90% -> +10%)
+        // Commit 2: AST-only backfill with same cog max 8 -> 0, types 85% -> +5.00%
+        $this->commitSnapshot('m1b.txt', 'Commit 1b same cog', $storage, new QualitySnapshot(
+            complexity: $complexity(8, 3.0),
+            types: $types(17, 20),
+        ));
+
+        // Commit 3: AST-only backfill (no coverage; cog max 6 -> -2, types 90% -> +5%)
         $this->commitSnapshot('m2.txt', 'Commit 2 ast only', $storage, new QualitySnapshot(
             complexity: $complexity(6, 2.5),
             types: $types(9, 10),
         ));
 
-        // Commit 3: coverage-only (85% -> walks back over Commit 2 to Commit 1 for +5.00%; cog/types N/A)
+        // Commit 4: coverage-only (85% -> walks back over AST-only commits to Commit 1 for +5.00%; cog/types N/A)
         $this->commitSnapshot('m3.txt', 'Commit 3 coverage only', $storage, new QualitySnapshot(
             coverage: new CoverageSummary(new ItemMetrics(100, 85)),
         ));
@@ -398,8 +404,23 @@ final class HistoryCommandTest extends TestCase
         self::assertStringContainsString('Types Δ', $display);
 
         $this->assertMultiRowMatches($display, 'Commit 3 coverage only', '85.00%', '+5.00%', 'N/A', '-', 'N/A', '-');
-        $this->assertMultiRowMatches($display, 'Commit 2 ast only', 'N/A', '-', '6 / 2.50', '-2', '90.00%', '+10.00%');
+        $this->assertMultiRowMatches($display, 'Commit 2 ast only', 'N/A', '-', '6 / 2.50', '-2', '90.00%', '+5.00%');
+        $this->assertMultiRowMatches($display, 'Commit 1b same cog', 'N/A', '-', '8 / 3.00', '0', '85.00%', '+5.00%');
         $this->assertMultiRowMatches($display, 'Commit 1 full', '80.00%', '-', '8 / 3.00', '-', '80.00%', '-');
+    }
+
+    public function testDisplaysDefaultCoverageColumnsWhenNoCommitsHaveNotes(): void
+    {
+        $storage = new GitNotesStorage($this->tempRepoDir);
+        $this->commitFile('plain.txt', 'Commit without note', $storage, null);
+
+        $tester = new CommandTester(new HistoryCommand($storage));
+        $exitCode = $tester->execute(['--no-fetch' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        $display = $tester->getDisplay();
+        self::assertStringContainsString('Coverage', $display);
+        $this->assertRowMatches($display, 'Commit without note', 'N/A', '-');
     }
 
     private function assertMultiRowMatches(

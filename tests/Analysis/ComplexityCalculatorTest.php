@@ -237,6 +237,45 @@ final class ComplexityCalculatorTest extends TestCase
         self::assertSame(2, $this->cognitive->calculateMethod($fn->stmts, $fn->name->toString(), isMethod: false));
     }
 
+    public function testWhileDoWhileAnonymousClassAndStaticRecursion(): void
+    {
+        [$cyc, $cog] = $this->measureMethod(<<<'PHP'
+        <?php
+        class Demo {
+            public static function walk(int $n): int
+            {
+                while ($n > 10) {
+                    --$n;
+                }
+
+                do {
+                    ++$n;
+                } while ($n < 0);
+
+                $helper = new class {
+                    public function check(bool $flag): int
+                    {
+                        if ($flag) {
+                            return 1;
+                        }
+
+                        return 0;
+                    }
+                };
+
+                if ($n > 1) {
+                    return self::walk($n - 1);
+                }
+
+                return $helper->check(true);
+            }
+        }
+        PHP);
+
+        self::assertSame(5, $cyc);
+        self::assertSame(6, $cog);
+    }
+
     /**
      * @return array{int, int}
      */

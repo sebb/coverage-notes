@@ -144,4 +144,38 @@ final class CloverParserTest extends TestCase
     {
         self::assertSame(100.0, ItemMetrics::calculatePercentage(0, 0));
     }
+
+    public function testParsesWithoutWorkspaceRootAndMergesFilesWithoutCrapMetrics(): void
+    {
+        $xml = <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/repo/src/A.php">
+              <class name="App\Merged">
+                <metrics statements="5" coveredstatements="4"/>
+              </class>
+              <line num="5" type="method" name="m1" crap="" count="1"/>
+              <line num="6" type="stmt" count="1"/>
+              <metrics statements="5" coveredstatements="4"/>
+            </file>
+            <file name="/repo/src/B.php">
+              <class name="App\Merged">
+                <metrics statements="5" coveredstatements="5"/>
+              </class>
+              <line num="10" type="stmt" count="1"/>
+              <metrics statements="5" coveredstatements="5"/>
+            </file>
+            <metrics statements="10" coveredstatements="9"/>
+          </project>
+        </coverage>
+        XML;
+
+        $summary = (new CloverParser())->parseXml($xml);
+        self::assertArrayHasKey('App\Merged', $summary->items);
+        self::assertSame(10, $summary->items['App\Merged']->statements);
+        self::assertSame(9, $summary->items['App\Merged']->covered);
+        self::assertNull($summary->items['App\Merged']->maxCrap);
+        self::assertNull($summary->items['App\Merged']->crapHotspots);
+    }
 }

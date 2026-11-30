@@ -452,13 +452,15 @@ final class BackfillCommandTest extends TestCase
         $sha2 = $this->runGit(['rev-parse', 'HEAD']);
 
         $tester = new CommandTester(new BackfillCommand(storage: $storage));
+        // Inspecting 3 commits includes initial commit without src/ directory (skips cleanly)
         $exitCode = $tester->execute([
             '--source' => ['src'],
-            '--limit' => '2',
+            '--limit' => '3',
             '--no-fetch' => true,
         ]);
 
         self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertStringContainsString('none of the specified source paths exist at this commit', $tester->getDisplay());
 
         // Commit 1 kept its existing 80% coverage AND gained complexity + types sections
         $note1 = $storage->readNote($sha1);
@@ -478,6 +480,24 @@ final class BackfillCommandTest extends TestCase
         self::assertSame(6, $note2->complexity->project->cognitive->max);
         self::assertNotNull($note2->types);
         self::assertSame(0.0, $note2->types->project->percentage);
+
+        // Now backfill coverage onto Commit 2 (which has AST-only note) without --force
+        $covCmd = <<<'SH'
+        cat <<XML > coverage.xml
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage><project><metrics statements="10" coveredstatements="9"/></project></coverage>
+        XML
+        SH;
+        $covExit = $tester->execute([
+            '--command' => $covCmd,
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $covExit);
+        $mergedNote2 = $storage->readNote($sha2);
+        self::assertNotNull($mergedNote2?->coverage);
+        self::assertSame(90.0, $mergedNote2->coverage->project->percentage);
+        self::assertNotNull($mergedNote2->complexity);
     }
 
     /**

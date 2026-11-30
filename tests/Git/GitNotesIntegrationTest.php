@@ -761,6 +761,18 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertStringContainsString('| Cognitive Complexity |', $md);
         self::assertStringContainsString('| Type Coverage | 100.00% | 0.00% (0/2) | 🔴 **-100.00%** |', $md);
 
+        // Source-only compare works without --clover
+        $sourceOnlyCompareExit = $compareTester->execute([
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->tempRepoDir,
+            '--format' => 'console',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $sourceOnlyCompareExit);
+        self::assertStringContainsString('Cognitive Complexity:', $compareTester->getDisplay());
+        self::assertStringNotContainsString('Overall Coverage:', $compareTester->getDisplay());
+
         // Source-only record works without --clover
         $sourceOnlyExit = $recordTester->execute([
             '--source' => ['src'],

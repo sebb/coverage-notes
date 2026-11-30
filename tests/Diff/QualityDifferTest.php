@@ -139,4 +139,84 @@ final class QualityDifferTest extends TestCase
         self::assertCount(1, $covDiff->changedItems);
         self::assertSame(-23.0, $covDiff->changedItems['App\A']->maxCrapDelta);
     }
+
+    public function testDiffersHandleNullBaselineAndAddedRemovedTypeItems(): void
+    {
+        $complexity = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 1,
+                classes: 1,
+                methods: 1,
+                ncloc: 10,
+                cyclomatic: new ComplexityDistribution(total: 1, avg: 1.0, max: 1),
+                cognitive: new ComplexityDistribution(total: 0, avg: 0.0, max: 0, hotspots: 0),
+            ),
+            items: [
+                'App\Only' => new ComplexityItemMetrics(
+                    methods: 1,
+                    ncloc: 10,
+                    cyclomatic: new ComplexityDistribution(total: 1, avg: 1.0, max: 1),
+                    cognitive: new ComplexityDistribution(total: 0, avg: 0.0, max: 0, hotspots: 0),
+                ),
+            ],
+        );
+
+        $complexityNoBase = (new ComplexityDiffer())->diff($complexity);
+        self::assertNull($complexityNoBase->baseline);
+        self::assertNull($complexityNoBase->baselineCommit);
+        self::assertNull($complexityNoBase->cognitiveMaxDelta);
+        self::assertNull($complexityNoBase->cognitiveAvgDelta);
+        self::assertNull($complexityNoBase->cognitiveHotspotsDelta);
+        self::assertNull($complexityNoBase->cyclomaticMaxDelta);
+        self::assertNull($complexityNoBase->cyclomaticAvgDelta);
+        self::assertNull($complexityNoBase->nclocDelta);
+        self::assertNull($complexityNoBase->methodsDelta);
+        self::assertSame([], $complexityNoBase->changedItems);
+
+        $typeBase = new TypeCoverageSummary(
+            project: new TypeCoverageProjectMetrics(
+                typed: 7,
+                total: 10,
+                params: new TypeBucket(3, 5),
+                returns: new TypeBucket(3, 4),
+                properties: new TypeBucket(1, 1),
+                constants: new TypeBucket(0, 0),
+            ),
+            items: [
+                'App\Unchanged' => new TypeBucket(2, 2),
+                'App\Modified' => new TypeBucket(2, 4),
+                'App\Removed' => new TypeBucket(3, 4),
+            ],
+        );
+        $typeCurr = new TypeCoverageSummary(
+            project: new TypeCoverageProjectMetrics(
+                typed: 8,
+                total: 10,
+                params: new TypeBucket(4, 5),
+                returns: new TypeBucket(3, 4),
+                properties: new TypeBucket(1, 1),
+                constants: new TypeBucket(0, 0),
+            ),
+            items: [
+                'App\Added' => new TypeBucket(3, 4),
+                'App\Unchanged' => new TypeBucket(2, 2),
+                'App\Modified' => new TypeBucket(3, 4),
+            ],
+        );
+
+        $typeNoBase = (new TypeCoverageDiffer())->diff($typeCurr);
+        self::assertNull($typeNoBase->baseline);
+        self::assertNull($typeNoBase->baselineCommit);
+        self::assertNull($typeNoBase->projectPercentageDelta);
+        self::assertNull($typeNoBase->projectTypedDelta);
+        self::assertNull($typeNoBase->projectTotalDelta);
+        self::assertSame([], $typeNoBase->changedItems);
+
+        $typeDiff = (new TypeCoverageDiffer())->diff($typeCurr, $typeBase, 'abc1234');
+        self::assertCount(3, $typeDiff->changedItems);
+        self::assertSame(ItemChangeType::Added, $typeDiff->changedItems['App\Added']->type);
+        self::assertSame(ItemChangeType::Modified, $typeDiff->changedItems['App\Modified']->type);
+        self::assertSame(ItemChangeType::Removed, $typeDiff->changedItems['App\Removed']->type);
+        self::assertArrayNotHasKey('App\Unchanged', $typeDiff->changedItems);
+    }
 }

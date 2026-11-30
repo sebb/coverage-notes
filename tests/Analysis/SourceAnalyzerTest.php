@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\Analysis;
 
 use InvalidArgumentException;
+use PhpParser\Parser;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Sebb\QualityNotes\Analysis\SourceAnalyzer;
 use Symfony\Component\Process\Process;
 
@@ -123,5 +125,83 @@ final class SourceAnalyzerTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('does not exist');
         (new SourceAnalyzer())->analyze(['nonexistent-dir'], $this->tempDir);
+    }
+
+    public function testThrowsWhenSourcePathsEmpty(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('At least one source path must be provided.');
+        (new SourceAnalyzer())->analyze([], $this->tempDir);
+    }
+
+    public function testHandlesAbstractMethodsFunctionHotspotsAndNullWorkspaceRoot(): void
+    {
+        file_put_contents($this->tempDir . '/src/Contract.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        abstract class Contract
+        {
+            abstract public function run(int $x): int;
+
+            public function concretely(int $x): int
+            {
+                return $x;
+            }
+        }
+        PHP);
+
+        file_put_contents($this->tempDir . '/src/fn_hotspot.php', <<<'PHP'
+        <?php
+
+        function complexHelper(array $items, bool $a, bool $b, bool $c, bool $d): int
+        {
+            if ($items !== []) {
+                foreach ($items as $item) {
+                    if ($a && $b || $c && $d) {
+                        if ($item > 0) {
+                            for ($i = 0; $i < $item; ++$i) {
+                                if ($i % 2 === 0) {
+                                    return $i;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return 0;
+        }
+        PHP);
+
+        $analyzer = new SourceAnalyzer();
+
+        // Non-canonical workspace root exercises realpath prefix resolution
+        $nonCanonicalRoot = $this->tempDir . '/src/..';
+        $relativeResult = $analyzer->analyze(['src'], $nonCanonicalRoot);
+        self::assertArrayHasKey('src/fn_hotspot.php', $relativeResult->complexity->items);
+        self::assertSame(1, $relativeResult->complexity->project->cognitive->hotspots);
+        self::assertSame(1, $relativeResult->complexity->items['App\Contract']->methods);
+
+        // Null workspace root exercises full path fallback
+        $absFile = str_replace('\\', '/', realpath($this->tempDir . '/src/fn_hotspot.php') ?: $this->tempDir . '/src/fn_hotspot.php');
+        $noRootResult = $analyzer->analyze([$absFile]);
+        self::assertArrayHasKey($absFile, $noRootResult->complexity->items);
+    }
+
+    public function testThrowsWhenParserReturnsNull(): void
+    {
+        $file = $this->tempDir . '/src/Sample.php';
+        file_put_contents($file, "<?php\necho 1;\n");
+
+        $parser = $this->createStub(Parser::class);
+        $parser->method('parse')->willReturn(null);
+
+        $analyzer = new SourceAnalyzer(parser: $parser);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Failed to parse PHP file');
+        $analyzer->analyze([$file]);
     }
 }
