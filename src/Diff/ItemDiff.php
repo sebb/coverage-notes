@@ -11,6 +11,8 @@ final readonly class ItemDiff
     public float $percentageDelta;
     public int $statementsDelta;
     public int $coveredDelta;
+    public ?float $maxCrapDelta;
+    public ?int $crapHotspotsDelta;
 
     public function __construct(
         public string $name,
@@ -29,5 +31,12 @@ final readonly class ItemDiff
 
         $this->statementsDelta = ($current->statements ?? 0) - ($baseline->statements ?? 0);
         $this->coveredDelta = ($current->covered ?? 0) - ($baseline->covered ?? 0);
+
+        $this->maxCrapDelta = ($baseline?->maxCrap !== null && $current?->maxCrap !== null)
+            ? round($current->maxCrap - $baseline->maxCrap, 2)
+            : null;
+        $this->crapHotspotsDelta = ($baseline?->crapHotspots !== null && $current?->crapHotspots !== null)
+            ? $current->crapHotspots - $baseline->crapHotspots
+            : null;
     }
 }

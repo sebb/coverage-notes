@@ -401,6 +401,85 @@ final class BackfillCommandTest extends TestCase
         self::assertStringContainsString('Cannot specify both a commit range argument and the --branch option.', $tester->getDisplay());
     }
 
+    public function testFastAstOnlyBackfillPopulatesComplexityAndTypesWithoutRunningTests(): void
+    {
+        $storage = new GitNotesStorage($this->tempRepoDir);
+
+        // Remove vendor/ to confirm AST-only backfill does not require PHPUnit or Composer dependencies
+        (new Process(['rm', '-rf', $this->tempRepoDir . '/vendor']))->mustRun();
+
+        file_put_contents($this->tempRepoDir . '/src/Sample.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Sample
+        {
+            public function greet(string $name): string
+            {
+                return $name !== '' ? $name : 'world';
+            }
+        }
+        PHP);
+        $this->runGit(['add', 'src/Sample.php']);
+        $this->runGit(['commit', '-m', 'Add Sample with coverage only']);
+        $sha1 = $this->runGit(['rev-parse', 'HEAD']);
+        $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(20, 16))), $sha1);
+
+        file_put_contents($this->tempRepoDir . '/src/Sample.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Sample
+        {
+            public function greet($name)
+            {
+                if ($name !== '') {
+                    foreach ([$name] as $item) {
+                        if ($item !== 'x') {
+                            return $item;
+                        }
+                    }
+                }
+
+                return 'world';
+            }
+        }
+        PHP);
+        $this->runGit(['add', 'src/Sample.php']);
+        $this->runGit(['commit', '-m', 'Update Sample without any note']);
+        $sha2 = $this->runGit(['rev-parse', 'HEAD']);
+
+        $tester = new CommandTester(new BackfillCommand(storage: $storage));
+        $exitCode = $tester->execute([
+            '--source' => ['src'],
+            '--limit' => '2',
+            '--no-fetch' => true,
+        ]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+
+        // Commit 1 kept its existing 80% coverage AND gained complexity + types sections
+        $note1 = $storage->readNote($sha1);
+        self::assertNotNull($note1);
+        self::assertNotNull($note1->coverage);
+        self::assertSame(80.0, $note1->coverage->project->percentage);
+        self::assertNotNull($note1->complexity);
+        self::assertSame(1, $note1->complexity->project->cognitive->max);
+        self::assertNotNull($note1->types);
+        self::assertSame(100.0, $note1->types->project->percentage);
+
+        // Commit 2 gained complexity + types without needing coverage
+        $note2 = $storage->readNote($sha2);
+        self::assertNotNull($note2);
+        self::assertNull($note2->coverage);
+        self::assertNotNull($note2->complexity);
+        self::assertSame(6, $note2->complexity->project->cognitive->max);
+        self::assertNotNull($note2->types);
+        self::assertSame(0.0, $note2->types->project->percentage);
+    }
+
     /**
      * @param list<string> $args
      */

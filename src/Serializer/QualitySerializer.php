@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Serializer;
 
 use InvalidArgumentException;
-use Sebb\QualityNotes\Diff\CoverageDiff;
+use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use stdClass;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
@@ -26,7 +26,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 final readonly class QualitySerializer
 {
     private const int JSON_OPTIONS = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION;
-    private const array KNOWN_SNAPSHOT_KEYS = ['version', 'coverage'];
+    private const array KNOWN_SNAPSHOT_KEYS = ['version', 'coverage', 'complexity', 'types'];
 
     private SerializerInterface $serializer;
 
@@ -118,7 +118,7 @@ final readonly class QualitySerializer
         return $extra;
     }
 
-    public function serializeDiff(CoverageDiff $diff): string
+    public function serializeDiff(QualityDiff $diff): string
     {
         return $this->serializer->serialize($diff, JsonEncoder::FORMAT, [
             JsonEncode::OPTIONS => self::JSON_OPTIONS,

@@ -6,10 +6,16 @@ namespace Sebb\QualityNotes\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
 use Sebb\QualityNotes\Command\HistoryCommand;
+use Sebb\QualityNotes\Complexity\ComplexityDistribution;
+use Sebb\QualityNotes\Complexity\ComplexityProjectMetrics;
+use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
+use Sebb\QualityNotes\Types\TypeBucket;
+use Sebb\QualityNotes\Types\TypeCoverageProjectMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
@@ -333,6 +339,110 @@ final class HistoryCommandTest extends TestCase
         ]);
         self::assertSame(Command::FAILURE, $optionLikeExit);
         self::assertStringContainsString('Failed to read git log', $tester->getDisplay());
+    }
+
+    public function testDisplaysMultiMetricColumnsAndIndependentSectionWalkBack(): void
+    {
+        $storage = new GitNotesStorage($this->tempRepoDir);
+
+        $complexity = static fn (int $cogMax, float $cogAvg): ComplexitySummary => new ComplexitySummary(
+            new ComplexityProjectMetrics(
+                files: 1,
+                classes: 1,
+                methods: 2,
+                ncloc: 30,
+                cyclomatic: new ComplexityDistribution(total: 6, avg: 3.0, max: 4),
+                cognitive: new ComplexityDistribution(total: (int) round($cogAvg * 2), avg: $cogAvg, max: $cogMax, hotspots: 0),
+            ),
+        );
+        $types = static fn (int $typed, int $total): TypeCoverageSummary => new TypeCoverageSummary(
+            new TypeCoverageProjectMetrics(
+                typed: $typed,
+                total: $total,
+                params: new TypeBucket($typed, $total),
+                returns: new TypeBucket(0, 0),
+                properties: new TypeBucket(0, 0),
+                constants: new TypeBucket(0, 0),
+            ),
+        );
+
+        // Commit 1: all sections (coverage 80%, cog max 8, types 80%)
+        $this->commitSnapshot('m1.txt', 'Commit 1 full', $storage, new QualitySnapshot(
+            coverage: new CoverageSummary(new ItemMetrics(100, 80)),
+            complexity: $complexity(8, 3.0),
+            types: $types(8, 10),
+        ));
+
+        // Commit 2: AST-only backfill (no coverage; cog max 6 -> -2, types 90% -> +10%)
+        $this->commitSnapshot('m2.txt', 'Commit 2 ast only', $storage, new QualitySnapshot(
+            complexity: $complexity(6, 2.5),
+            types: $types(9, 10),
+        ));
+
+        // Commit 3: coverage-only (85% -> walks back over Commit 2 to Commit 1 for +5.00%; cog/types N/A)
+        $this->commitSnapshot('m3.txt', 'Commit 3 coverage only', $storage, new QualitySnapshot(
+            coverage: new CoverageSummary(new ItemMetrics(100, 85)),
+        ));
+
+        $tester = new CommandTester(new HistoryCommand($storage));
+        $exitCode = $tester->execute([
+            '--limit' => '10',
+            '--no-fetch' => true,
+        ]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        $display = $tester->getDisplay();
+        self::assertStringContainsString('Cov Δ', $display);
+        self::assertStringContainsString('Cognitive (Max/Avg)', $display);
+        self::assertStringContainsString('Cog Δ', $display);
+        self::assertStringContainsString('Types Δ', $display);
+
+        $this->assertMultiRowMatches($display, 'Commit 3 coverage only', '85.00%', '+5.00%', 'N/A', '-', 'N/A', '-');
+        $this->assertMultiRowMatches($display, 'Commit 2 ast only', 'N/A', '-', '6 / 2.50', '-2', '90.00%', '+10.00%');
+        $this->assertMultiRowMatches($display, 'Commit 1 full', '80.00%', '-', '8 / 3.00', '-', '80.00%', '-');
+    }
+
+    private function assertMultiRowMatches(
+        string $display,
+        string $subject,
+        string $cov,
+        string $covDelta,
+        string $cog,
+        string $cogDelta,
+        string $types,
+        string $typesDelta,
+    ): void {
+        foreach (explode("\n", $display) as $line) {
+            if (!str_starts_with($line, '|')) {
+                continue;
+            }
+
+            $cells = array_map('trim', explode('|', $line));
+            if (($cells[10] ?? '') === $subject) {
+                self::assertSame($cov, $cells[3] ?? null);
+                self::assertSame($covDelta, $cells[4] ?? null);
+                self::assertSame($cog, $cells[6] ?? null);
+                self::assertSame($cogDelta, $cells[7] ?? null);
+                self::assertSame($types, $cells[8] ?? null);
+                self::assertSame($typesDelta, $cells[9] ?? null);
+
+                return;
+            }
+        }
+
+        self::fail(sprintf('Could not find multi-metric row for "%s" in:%s%s', $subject, PHP_EOL, $display));
+    }
+
+    private function commitSnapshot(
+        string $filename,
+        string $message,
+        GitNotesStorage $storage,
+        QualitySnapshot $snapshot,
+    ): void {
+        file_put_contents($this->tempRepoDir . '/' . $filename, $message . "\n");
+        $this->runGit(['add', $filename]);
+        $this->runGit(['commit', '-m', $message]);
+        $storage->recordNote($snapshot);
     }
 
     private function assertRowMatches(string $display, string $subject, string $expectedCoverage, string $expectedDelta): void

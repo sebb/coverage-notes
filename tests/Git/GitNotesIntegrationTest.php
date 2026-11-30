@@ -166,8 +166,9 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertSame(Command::SUCCESS, $jsonExit);
         $decodedJson = json_decode($compareTester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decodedJson);
-        self::assertSame($commit1Sha, $decodedJson['baseline_commit']);
-        self::assertSame(5.0, $decodedJson['project_percentage_delta']);
+        self::assertIsArray($decodedJson['coverage']);
+        self::assertSame($commit1Sha, $decodedJson['coverage']['baseline_commit']);
+        self::assertSame(5.0, $decodedJson['coverage']['project_percentage_delta']);
 
         // 6. Verify --max-drop and --fail-under failures
         $cloverDropped = $this->tempRepoDir . '/coverage-dropped.xml';
@@ -225,7 +226,7 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertNull($storage->readNote('HEAD'));
 
         // Recording coverage onto a commit with an existing unknown section preserves that section
-        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"complexity":{"max":7,"items":{}}}', 'HEAD']);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"duplication":{"percentage":3.5,"items":{}}}', 'HEAD']);
         $mergeExit = $recordTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->tempRepoDir,
@@ -236,7 +237,7 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertStringContainsString('"items": {}', $rawMergedNote);
         $decodedMergedNote = json_decode($rawMergedNote, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decodedMergedNote);
-        self::assertSame(['version', 'coverage', 'complexity'], array_keys($decodedMergedNote));
+        self::assertSame(['version', 'coverage', 'duplication'], array_keys($decodedMergedNote));
 
         // Recording onto a commit with an unsupported newer schema version fails cleanly without overwriting
         $v2Json = '{"version":2,"complexity":{"max":9}}';
@@ -356,9 +357,9 @@ final class GitNotesIntegrationTest extends TestCase
         // Merge-base commit has a valid note without a coverage section
         file_put_contents($this->tempRepoDir . '/app.txt', "c2\n");
         $this->runGit(['add', 'app.txt']);
-        $this->runGit(['commit', '-m', 'Commit 2 complexity only']);
+        $this->runGit(['commit', '-m', 'Commit 2 non-coverage note']);
         $commit2Sha = $this->runGit(['rev-parse', 'HEAD']);
-        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"complexity":{"max":7}}', $commit2Sha]);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"duplication":{"percentage":2.0}}', $commit2Sha]);
         $this->runGit(['push', '-u', 'origin', 'main']);
 
         $this->runGit(['checkout', '-b', 'feature/test']);
@@ -422,12 +423,12 @@ final class GitNotesIntegrationTest extends TestCase
         $commit2Sha = $this->runGit(['rev-parse', 'HEAD']);
         $this->runGit(['push', '-u', 'origin', 'main']);
 
-        // Clone A creates a complexity-only note on Commit 1 and stages it in a temporary ref on origin
+        // Clone A creates a non-coverage note on Commit 1 and stages it in a temporary ref on origin
         $cloneADir = $this->tempRootDir . '/clone-a';
         $this->runGit(['clone', $this->tempRemoteDir, $cloneADir], $this->tempRootDir);
         $this->runGit(['config', 'user.name', 'Clone A'], $cloneADir);
         $this->runGit(['config', 'user.email', 'clone-a@example.com'], $cloneADir);
-        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"complexity":{"max":7}}', $commit1Sha], $cloneADir);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"duplication":{"percentage":2.0}}', $commit1Sha], $cloneADir);
         $this->runGit(['push', 'origin', 'refs/notes/quality:refs/tmp/clone-a-notes'], $cloneADir);
 
         // One-shot pre-receive hook simulates Clone A winning the push race between Clone B's fetch and push
@@ -462,7 +463,7 @@ final class GitNotesIntegrationTest extends TestCase
         $decodedMerged = json_decode($rawMerged, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decodedMerged);
         self::assertArrayHasKey('coverage', $decodedMerged);
-        self::assertArrayHasKey('complexity', $decodedMerged);
+        self::assertArrayHasKey('duplication', $decodedMerged);
 
         // Non-race rejection (e.g. protected ref) must fail immediately after 1 attempt without retrying
         $counterFile = $this->tempRootDir . '/reject-count.txt';
@@ -679,6 +680,146 @@ final class GitNotesIntegrationTest extends TestCase
         $recorded = (new GitNotesStorage($this->tempRepoDir))->readNote($commit2Sha);
         self::assertNotNull($recorded?->coverage);
         self::assertSame(85.0, $recorded->coverage->project->percentage);
+    }
+
+    public function testRecordCompareAndQualityGatesWithSourceAnalysisAndCrap(): void
+    {
+        mkdir($this->tempRepoDir . '/src', 0777, true);
+        file_put_contents($this->tempRepoDir . '/src/Worker.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Worker
+        {
+            public function run(int $value): int
+            {
+                return $value + 1;
+            }
+        }
+        PHP);
+        $this->runGit(['add', 'src/Worker.php']);
+        $this->runGit(['commit', '-m', 'Baseline Worker']);
+        $this->runGit(['push', '-u', 'origin', 'main']);
+
+        $cloverBase = $this->tempRepoDir . '/clover-base.xml';
+        file_put_contents($cloverBase, $this->buildCloverXmlWithCrap(100, 80, 12.0));
+
+        $storage = new GitNotesStorage($this->tempRepoDir);
+        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $baseRecordExit = $recordTester->execute([
+            '--clover' => $cloverBase,
+            '--source' => ['src'],
+            '--workspace' => $this->tempRepoDir,
+            '--push' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $baseRecordExit);
+        self::assertStringContainsString('cognitive max 0', $recordTester->getDisplay());
+
+        // Feature branch degrades complexity, type coverage, and CRAP
+        $this->runGit(['checkout', '-b', 'feature/regress']);
+        file_put_contents($this->tempRepoDir . '/src/Worker.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Worker
+        {
+            public function run($value)
+            {
+                if ($value !== null) {
+                    if ($value > 0) {
+                        if ($value < 10) {
+                            return $value;
+                        }
+                    }
+                }
+
+                return 0;
+            }
+        }
+        PHP);
+        $this->runGit(['add', 'src/Worker.php']);
+        $this->runGit(['commit', '-m', 'Regress Worker']);
+
+        $cloverCurr = $this->tempRepoDir . '/clover-curr.xml';
+        file_put_contents($cloverCurr, $this->buildCloverXmlWithCrap(100, 82, 42.0));
+
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $mdExit = $compareTester->execute([
+            '--clover' => $cloverCurr,
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->tempRepoDir,
+            '--format' => 'markdown',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $mdExit);
+        $md = $compareTester->getDisplay();
+        self::assertStringContainsString('### 📊 Quality Summary', $md);
+        self::assertStringContainsString('| Max CRAP | 12.00 | 42.00 (1 > 30) | 🔴 **+30.00** |', $md);
+        self::assertStringContainsString('| Cognitive Complexity |', $md);
+        self::assertStringContainsString('| Type Coverage | 100.00% | 0.00% (0/2) | 🔴 **-100.00%** |', $md);
+
+        // Source-only record works without --clover
+        $sourceOnlyExit = $recordTester->execute([
+            '--source' => ['src'],
+            '--workspace' => $this->tempRepoDir,
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $sourceOnlyExit);
+        $featNote = (new GitNotesStorage($this->tempRepoDir))->readNote('HEAD');
+        self::assertNotNull($featNote);
+        self::assertNull($featNote->coverage);
+        self::assertNotNull($featNote->complexity);
+        self::assertNotNull($featNote->types);
+
+        // Check all new quality gates
+        $gates = [
+            ['--max-cognitive-complexity' => '5', 'expected' => 'Max cognitive complexity (6) exceeds'],
+            ['--max-complexity-increase' => '3', 'expected' => 'Max cognitive complexity increased by 6'],
+            ['--min-type-coverage' => '50', 'expected' => 'Type coverage (0.00%) is below'],
+            ['--max-type-coverage-drop' => '10', 'expected' => 'Type coverage dropped by 100.00%'],
+            ['--max-crap' => '30', 'expected' => 'Max CRAP index (42.00) exceeds'],
+        ];
+
+        foreach ($gates as $gate) {
+            $args = [
+                '--clover' => $cloverCurr,
+                '--source' => ['src'],
+                '--base' => 'origin/main',
+                '--workspace' => $this->tempRepoDir,
+                '--no-fetch' => true,
+            ];
+            foreach ($gate as $key => $val) {
+                if ($key !== 'expected') {
+                    $args[$key] = $val;
+                }
+            }
+
+            $gateExit = $compareTester->execute($args);
+            self::assertSame(Command::FAILURE, $gateExit);
+            self::assertStringContainsString($gate['expected'], $compareTester->getDisplay());
+        }
+    }
+
+    private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
+    {
+        return <<<XML
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="{$this->tempRepoDir}/src/Worker.php">
+              <class name="App\\Worker" namespace="App">
+                <metrics statements="{$statements}" coveredstatements="{$covered}"/>
+              </class>
+              <line num="7" type="method" name="run" complexity="4" crap="{$crap}" count="1"/>
+              <metrics statements="{$statements}" coveredstatements="{$covered}"/>
+            </file>
+            <metrics statements="{$statements}" coveredstatements="{$covered}"/>
+          </project>
+        </coverage>
+        XML;
     }
 
     /**

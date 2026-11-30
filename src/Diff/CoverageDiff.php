@@ -11,6 +11,8 @@ final readonly class CoverageDiff
     public ?float $projectPercentageDelta;
     public ?int $projectStatementsDelta;
     public ?int $projectCoveredDelta;
+    public ?float $projectMaxCrapDelta;
+    public ?int $projectCrapHotspotsDelta;
 
     /**
      * @param array<string, ItemDiff> $changedItems
@@ -26,10 +28,18 @@ final readonly class CoverageDiff
             $this->projectPercentageDelta = round($current->project->percentage - $baseline->project->percentage, 2);
             $this->projectStatementsDelta = $current->project->statements - $baseline->project->statements;
             $this->projectCoveredDelta = $current->project->covered - $baseline->project->covered;
+            $this->projectMaxCrapDelta = ($baseline->project->maxCrap !== null && $current->project->maxCrap !== null)
+                ? round($current->project->maxCrap - $baseline->project->maxCrap, 2)
+                : null;
+            $this->projectCrapHotspotsDelta = ($baseline->project->crapHotspots !== null && $current->project->crapHotspots !== null)
+                ? $current->project->crapHotspots - $baseline->project->crapHotspots
+                : null;
         } else {
             $this->projectPercentageDelta = null;
             $this->projectStatementsDelta = null;
             $this->projectCoveredDelta = null;
+            $this->projectMaxCrapDelta = null;
+            $this->projectCrapHotspotsDelta = null;
         }
     }
 }

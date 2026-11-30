@@ -5,12 +5,22 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\Report;
 
 use PHPUnit\Framework\TestCase;
+use Sebb\QualityNotes\Complexity\ComplexityDistribution;
+use Sebb\QualityNotes\Complexity\ComplexityItemMetrics;
+use Sebb\QualityNotes\Complexity\ComplexityProjectMetrics;
+use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
+use Sebb\QualityNotes\Diff\ComplexityDiffer;
 use Sebb\QualityNotes\Diff\CoverageDiffer;
+use Sebb\QualityNotes\Diff\QualityDiff;
+use Sebb\QualityNotes\Diff\TypeCoverageDiffer;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\JsonFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Types\TypeBucket;
+use Sebb\QualityNotes\Types\TypeCoverageProjectMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 final class FormatterTest extends TestCase
@@ -21,7 +31,7 @@ final class FormatterTest extends TestCase
             project: new ItemMetrics(statements: 50, covered: 40),
         );
 
-        $diff = (new CoverageDiffer())->diff($current);
+        $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current));
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput);
@@ -34,8 +44,9 @@ final class FormatterTest extends TestCase
         $json = (new JsonFormatter())->format($diff);
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
-        self::assertNull($decoded['baseline']);
-        self::assertNull($decoded['project_percentage_delta']);
+        self::assertIsArray($decoded['coverage']);
+        self::assertNull($decoded['coverage']['baseline']);
+        self::assertNull($decoded['coverage']['project_percentage_delta']);
     }
 
     public function testFormattersHandleNoChangedItems(): void
@@ -47,7 +58,7 @@ final class FormatterTest extends TestCase
             ],
         );
 
-        $diff = (new CoverageDiffer())->diff($summary, $summary, 'abc1234def5678');
+        $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($summary, $summary, 'abc1234def5678'));
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput);
@@ -83,7 +94,7 @@ final class FormatterTest extends TestCase
             ],
         );
 
-        $diff = (new CoverageDiffer())->diff($current, $baseline, 'fedcba987654', commitsBehindTarget: 2);
+        $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'fedcba987654', commitsBehindTarget: 2));
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput, commitsBehind: 2);
@@ -108,11 +119,12 @@ final class FormatterTest extends TestCase
         $json = (new JsonFormatter())->format($diff);
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
-        self::assertSame('fedcba987654', $decoded['baseline_commit']);
-        self::assertSame(2, $decoded['commits_behind_target']);
-        self::assertSame(-5.0, $decoded['project_percentage_delta']);
-        self::assertIsArray($decoded['changed_items']);
-        self::assertCount(4, $decoded['changed_items']);
+        self::assertIsArray($decoded['coverage']);
+        self::assertSame('fedcba987654', $decoded['coverage']['baseline_commit']);
+        self::assertSame(2, $decoded['coverage']['commits_behind_target']);
+        self::assertSame(-5.0, $decoded['coverage']['project_percentage_delta']);
+        self::assertIsArray($decoded['coverage']['changed_items']);
+        self::assertCount(4, $decoded['coverage']['changed_items']);
     }
 
     public function testMarkdownFormatterHandlesUnchangedOverallWithItemChangesAndSortsRows(): void
@@ -141,7 +153,7 @@ final class FormatterTest extends TestCase
             ],
         );
 
-        $diff = (new CoverageDiffer())->diff($current, $baseline, 'b6c5271abcdef');
+        $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'b6c5271abcdef'));
         $markdown = (new MarkdownFormatter())->format($diff);
 
         self::assertStringContainsString('### ⚪ Coverage: 80.00%', $markdown);
@@ -184,10 +196,114 @@ final class FormatterTest extends TestCase
             ],
         );
 
-        $diff = (new CoverageDiffer())->diff($current, $baseline, 'abcdef123456');
+        $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'abcdef123456'));
         $markdown = (new MarkdownFormatter())->format($diff);
 
         self::assertStringContainsString('| `src/foo\|bar.php` | 90.00% | 🆕 New | 18/20 |', $markdown);
         self::assertStringContainsString('| ~~`src/old\|file.php`~~ | ~~80.00%~~ | 🗑️ Removed | ~~8/10~~ |', $markdown);
+    }
+
+    public function testFormattersRenderMultiMetricScorecardAndPerSectionChanges(): void
+    {
+        $coverageBase = new CoverageSummary(
+            project: new ItemMetrics(statements: 100, covered: 80, maxCrap: 22.0, crapHotspots: 0),
+        );
+        $coverageCurr = new CoverageSummary(
+            project: new ItemMetrics(statements: 100, covered: 86, maxCrap: 14.0, crapHotspots: 0),
+        );
+
+        $complexityBase = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 6,
+                ncloc: 120,
+                cyclomatic: new ComplexityDistribution(total: 18, avg: 3.0, max: 8),
+                cognitive: new ComplexityDistribution(total: 15, avg: 2.5, max: 10, hotspots: 0),
+            ),
+            items: [
+                'App\Service\OrderService' => new ComplexityItemMetrics(
+                    methods: 4,
+                    ncloc: 80,
+                    cyclomatic: new ComplexityDistribution(total: 12, avg: 3.0, max: 8),
+                    cognitive: new ComplexityDistribution(total: 10, avg: 2.5, max: 10, hotspots: 0),
+                ),
+            ],
+        );
+
+        $complexityCurr = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 6,
+                ncloc: 115,
+                cyclomatic: new ComplexityDistribution(total: 14, avg: 2.33, max: 6),
+                cognitive: new ComplexityDistribution(total: 11, avg: 1.83, max: 6, hotspots: 0),
+            ),
+            items: [
+                'App\Service\OrderService' => new ComplexityItemMetrics(
+                    methods: 4,
+                    ncloc: 75,
+                    cyclomatic: new ComplexityDistribution(total: 8, avg: 2.0, max: 6),
+                    cognitive: new ComplexityDistribution(total: 6, avg: 1.5, max: 6, hotspots: 0),
+                ),
+            ],
+        );
+
+        $typesBase = new TypeCoverageSummary(
+            project: new TypeCoverageProjectMetrics(
+                typed: 18,
+                total: 20,
+                params: new TypeBucket(8, 10),
+                returns: new TypeBucket(6, 6),
+                properties: new TypeBucket(4, 4),
+                constants: new TypeBucket(0, 0),
+            ),
+            items: [
+                'App\Service\OrderService' => new TypeBucket(18, 20),
+            ],
+        );
+
+        $typesCurr = new TypeCoverageSummary(
+            project: new TypeCoverageProjectMetrics(
+                typed: 20,
+                total: 20,
+                params: new TypeBucket(10, 10),
+                returns: new TypeBucket(6, 6),
+                properties: new TypeBucket(4, 4),
+                constants: new TypeBucket(0, 0),
+            ),
+            items: [
+                'App\Service\OrderService' => new TypeBucket(20, 20),
+            ],
+        );
+
+        $qualityDiff = new QualityDiff(
+            coverage: (new CoverageDiffer())->diff($coverageCurr, $coverageBase, '1234567abcdef'),
+            complexity: (new ComplexityDiffer())->diff($complexityCurr, $complexityBase, '1234567abcdef'),
+            types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, '1234567abcdef'),
+        );
+
+        $markdown = (new MarkdownFormatter())->format($qualityDiff);
+        self::assertStringContainsString('### 📊 Quality Summary', $markdown);
+        self::assertStringContainsString('Compared against `1234567`', $markdown);
+        self::assertStringContainsString('| Coverage | 80.00% | 86.00% (86/100) | 🟢 **+6.00%** |', $markdown);
+        self::assertStringContainsString('| Max CRAP | 22.00 | 14.00 | 🟢 **-8.00** |', $markdown);
+        self::assertStringContainsString('| Cognitive Complexity | max 10 · avg 2.50 | max 6 · avg 1.83 | 🟢 **max -4 · avg -0.67** |', $markdown);
+        self::assertStringContainsString('| Cyclomatic Complexity | max 8 · avg 3.00 | max 6 · avg 2.33 | 🟢 **max -2 · avg -0.67** |', $markdown);
+        self::assertStringContainsString('| Type Coverage | 90.00% | 100.00% (20/20) | 🟢 **+10.00%** |', $markdown);
+        self::assertStringContainsString('#### Complexity Changes', $markdown);
+        self::assertStringContainsString('| `App\Service\OrderService` | 6 / 6 | 6 / 8 | 🟢 **cog max -4 · cyc max -2** |', $markdown);
+        self::assertStringContainsString('#### Type Coverage Changes', $markdown);
+        self::assertStringContainsString('| `App\Service\OrderService` | 100.00% | 🟢 **+10.00%** | 20/20 |', $markdown);
+
+        $consoleOutput = new BufferedOutput();
+        (new ConsoleFormatter())->render($qualityDiff, $consoleOutput);
+        $consoleText = $consoleOutput->fetch();
+        self::assertStringContainsString('Overall Coverage: 80.00% ➔ 86.00%', $consoleText);
+        self::assertStringContainsString('Max CRAP 14.00', $consoleText);
+        self::assertStringContainsString('Cognitive Complexity: max 10 ➔ 6', $consoleText);
+        self::assertStringContainsString('Cyclomatic Complexity: max 8 ➔ 6', $consoleText);
+        self::assertStringContainsString('Type Coverage: 90.00% ➔ 100.00%', $consoleText);
     }
 }

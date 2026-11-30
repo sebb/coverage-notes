@@ -23,12 +23,15 @@ final class CloverParserTest extends TestCase
               <class name="App\Service\PaymentService" namespace="App\Service">
                 <metrics complexity="5" methods="3" coveredmethods="2" statements="40" coveredstatements="36"/>
               </class>
+              <line num="10" type="method" name="charge" complexity="2" crap="2.0" count="5"/>
+              <line num="20" type="method" name="refund" complexity="6" crap="42.0" count="0"/>
               <metrics loc="100" ncloc="80" classes="1" methods="3" coveredmethods="2" statements="40" coveredstatements="36"/>
             </file>
             <file name="/app/src/Contract/GatewayInterface.php">
               <metrics loc="20" ncloc="15" classes="0" methods="0" coveredmethods="0" statements="0" coveredstatements="0"/>
             </file>
             <file name="/app/src/helpers.php">
+              <line num="5" type="method" name="helper" complexity="3" crap="12.5" count="1"/>
               <metrics loc="30" ncloc="25" classes="0" methods="0" coveredmethods="0" statements="10" coveredstatements="6"/>
             </file>
             <metrics files="3" loc="150" ncloc="120" classes="1" methods="3" coveredmethods="2" statements="50" coveredstatements="42"/>
@@ -42,13 +45,19 @@ final class CloverParserTest extends TestCase
         self::assertSame(50, $summary->project->statements);
         self::assertSame(42, $summary->project->covered);
         self::assertSame(84.0, $summary->project->percentage);
+        self::assertSame(42.0, $summary->project->maxCrap);
+        self::assertSame(1, $summary->project->crapHotspots);
 
         self::assertCount(2, $summary->items);
         self::assertArrayHasKey('App\Service\PaymentService', $summary->items);
         self::assertArrayHasKey('src/helpers.php', $summary->items);
 
         self::assertSame(90.0, $summary->items['App\Service\PaymentService']->percentage);
+        self::assertSame(42.0, $summary->items['App\Service\PaymentService']->maxCrap);
+        self::assertSame(1, $summary->items['App\Service\PaymentService']->crapHotspots);
         self::assertSame(60.0, $summary->items['src/helpers.php']->percentage);
+        self::assertSame(12.5, $summary->items['src/helpers.php']->maxCrap);
+        self::assertSame(0, $summary->items['src/helpers.php']->crapHotspots);
 
         $snapshot = new QualitySnapshot(coverage: $summary);
         $serializer = new QualitySerializer();
@@ -77,12 +86,14 @@ final class CloverParserTest extends TestCase
               <class name="\App\SharedClass">
                 <metrics statements="5" coveredstatements="2"/>
               </class>
+              <line num="1" type="method" name="a" crap="31.5" count="0"/>
               <metrics statements="5" coveredstatements="2"/>
             </file>
             <file name="/app/src/DuplicateB.php">
               <class name="App\SharedClass">
                 <metrics statements="15" coveredstatements="13"/>
               </class>
+              <line num="1" type="method" name="b" crap="40.25" count="0"/>
               <metrics statements="15" coveredstatements="13"/>
             </file>
             <metrics statements="40" coveredstatements="30"/>
@@ -95,11 +106,17 @@ final class CloverParserTest extends TestCase
             $summary = $parser->parseFile($tempFile, '/app');
 
             self::assertSame(75.0, $summary->project->percentage);
+            self::assertSame(40.25, $summary->project->maxCrap);
+            self::assertSame(2, $summary->project->crapHotspots);
             self::assertCount(2, $summary->items);
             self::assertArrayHasKey('/outside/path/script.php', $summary->items);
+            self::assertNull($summary->items['/outside/path/script.php']->maxCrap);
+            self::assertNull($summary->items['/outside/path/script.php']->crapHotspots);
             self::assertSame(20, $summary->items['App\SharedClass']->statements);
             self::assertSame(15, $summary->items['App\SharedClass']->covered);
             self::assertSame(75.0, $summary->items['App\SharedClass']->percentage);
+            self::assertSame(40.25, $summary->items['App\SharedClass']->maxCrap);
+            self::assertSame(2, $summary->items['App\SharedClass']->crapHotspots);
         } finally {
             @unlink($tempFile);
         }

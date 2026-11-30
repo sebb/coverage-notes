@@ -62,6 +62,8 @@ final readonly class CoverageDiffer
                     $baseItem->percentage !== $currItem->percentage
                     || $baseItem->statements !== $currItem->statements
                     || $baseItem->covered !== $currItem->covered
+                    || $baseItem->maxCrap !== $currItem->maxCrap
+                    || $baseItem->crapHotspots !== $currItem->crapHotspots
                 )
             ) {
                 $changedItems[$key] = new ItemDiff(
