@@ -93,7 +93,7 @@ runs:
         BODY_FILE=""
         trap 'rm -f "$REPORT_FILE" "$BODY_FILE"' EXIT
 
-        "$GITHUB_ACTION_PATH/bin/quality-notes" compare "$CLOVER_FILE" "${ARGS[@]}" --format=markdown > "$REPORT_FILE"
+        "$GITHUB_ACTION_PATH/bin/quality-notes" compare --clover="$CLOVER_FILE" "${ARGS[@]}" --format=markdown > "$REPORT_FILE"
         cat "$REPORT_FILE" >> "$GITHUB_STEP_SUMMARY"
 
         if [ "$PR_COMMENT" = "true" ] && [ -n "$PR_NUMBER" ]; then
@@ -154,7 +154,7 @@ runs:
           ARGS+=(--max-drop="$MAX_DROP")
         fi
 
-        "$GITHUB_ACTION_PATH/bin/quality-notes" compare "$CLOVER_FILE" "${ARGS[@]}" --no-fetch --format=console
+        "$GITHUB_ACTION_PATH/bin/quality-notes" compare --clover="$CLOVER_FILE" "${ARGS[@]}" --no-fetch --format=console
 
     - name: Record quality note
       if: ${{ inputs.mode == 'record' || (inputs.mode == 'auto' && github.event_name == 'push' && github.ref_name == inputs.base-branch) }}
@@ -181,4 +181,4 @@ runs:
           ARGS+=(--push)
         fi
 
-        "$GITHUB_ACTION_PATH/bin/quality-notes" record "$CLOVER_FILE" "${ARGS[@]}"
+        "$GITHUB_ACTION_PATH/bin/quality-notes" record --clover="$CLOVER_FILE" "${ARGS[@]}"

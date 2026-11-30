@@ -8,7 +8,8 @@ use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use Sebb\QualityNotes\Coverage\CloverParser;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
-use Sebb\QualityNotes\Serializer\CoverageSerializer;
+use Sebb\QualityNotes\Serializer\QualitySerializer;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 
 final class CloverParserTest extends TestCase
 {
@@ -38,7 +39,6 @@ final class CloverParserTest extends TestCase
         $parser = new CloverParser();
         $summary = $parser->parseXml($xml, '/app');
 
-        self::assertSame(1, $summary->version);
         self::assertSame(50, $summary->project->statements);
         self::assertSame(42, $summary->project->covered);
         self::assertSame(84.0, $summary->project->percentage);
@@ -50,14 +50,16 @@ final class CloverParserTest extends TestCase
         self::assertSame(90.0, $summary->items['App\Service\PaymentService']->percentage);
         self::assertSame(60.0, $summary->items['src/helpers.php']->percentage);
 
-        $serializer = new CoverageSerializer();
-        $json = $serializer->serializeSummary($summary);
+        $snapshot = new QualitySnapshot(coverage: $summary);
+        $serializer = new QualitySerializer();
+        $json = $serializer->serializeSnapshot($snapshot);
         self::assertStringContainsString('"version": 1', $json);
+        self::assertStringContainsString('"coverage": {', $json);
         self::assertStringContainsString('"App\\\\Service\\\\PaymentService": {', $json);
         self::assertStringContainsString('"src/helpers.php": {', $json);
 
-        $rehydrated = $serializer->deserializeSummary($json);
-        self::assertEquals($summary, $rehydrated);
+        $rehydrated = $serializer->deserializeSnapshot($json);
+        self::assertEquals($snapshot, $rehydrated);
     }
 
     public function testParseFileReadsDiskAndThrowsForMissingFile(): void

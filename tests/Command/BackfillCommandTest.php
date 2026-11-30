@@ -11,6 +11,7 @@ use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
@@ -146,7 +147,7 @@ final class BackfillCommandTest extends TestCase
         $this->runGit(['add', 'composer.json', 'composer.lock', 'src/Calculator.php']);
         $this->runGit(['commit', '-m', 'Calculator at 100 percent']);
         $calc100Sha = $this->runGit(['rev-parse', 'HEAD']);
-        $storage->recordNote(new CoverageSummary(new ItemMetrics(20, 18)), $calc100Sha);
+        $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(20, 18))), $calc100Sha);
 
         $this->runGit(['push', '-u', 'origin', 'main']);
 
@@ -193,14 +194,14 @@ final class BackfillCommandTest extends TestCase
         self::assertNull($storage->readNote($invalidXmlSha));
 
         $calc50Note = $storage->readNote($calc50Sha);
-        self::assertNotNull($calc50Note);
-        self::assertSame(50.0, $calc50Note->project->percentage);
-        self::assertSame(50.0, $calc50Note->items['App\Service\Calculator']->percentage);
+        self::assertNotNull($calc50Note?->coverage);
+        self::assertSame(50.0, $calc50Note->coverage->project->percentage);
+        self::assertSame(50.0, $calc50Note->coverage->items['App\Service\Calculator']->percentage);
 
         // Pre-existing note was preserved (90.0%) when --force is not passed
         $calc100Note = $storage->readNote($calc100Sha);
-        self::assertNotNull($calc100Note);
-        self::assertSame(90.0, $calc100Note->project->percentage);
+        self::assertNotNull($calc100Note?->coverage);
+        self::assertSame(90.0, $calc100Note->coverage->project->percentage);
 
         // Running again with --push on the latest 2 commits reports that all already have notes and pushes existing notes
         $noopExit = $tester->execute([
@@ -220,8 +221,8 @@ final class BackfillCommandTest extends TestCase
         self::assertNull($freshStorage->readNote($calc50Sha));
         self::assertTrue($freshStorage->fetchNotes());
         $fetchedNote = (new GitNotesStorage($this->tempRepoDir))->readNote($calc50Sha);
-        self::assertNotNull($fetchedNote);
-        self::assertSame(50.0, $fetchedNote->project->percentage);
+        self::assertNotNull($fetchedNote?->coverage);
+        self::assertSame(50.0, $fetchedNote->coverage->project->percentage);
 
         // Corrupted/non-JSON note is treated as missing by readNote() and overwritten by backfill
         $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', 'corrupted-json', $calc50Sha]);
@@ -234,8 +235,8 @@ final class BackfillCommandTest extends TestCase
         ]);
         self::assertSame(Command::SUCCESS, $repairExit);
         $repairedNote = (new GitNotesStorage($this->tempRepoDir))->readNote($calc50Sha);
-        self::assertNotNull($repairedNote);
-        self::assertSame(50.0, $repairedNote->project->percentage);
+        self::assertNotNull($repairedNote?->coverage);
+        self::assertSame(50.0, $repairedNote->coverage->project->percentage);
 
         // Running with --force recomputes Calculator at 100% (18/20 -> 20/20) without reading existing notes
         $forceExit = $tester->execute([
@@ -247,9 +248,9 @@ final class BackfillCommandTest extends TestCase
         ]);
         self::assertSame(Command::SUCCESS, $forceExit);
         $recomputedNote = (new GitNotesStorage($this->tempRepoDir))->readNote($calc100Sha);
-        self::assertNotNull($recomputedNote);
-        self::assertSame(100.0, $recomputedNote->project->percentage);
-        self::assertSame(100.0, $recomputedNote->items['App\Service\Calculator']->percentage);
+        self::assertNotNull($recomputedNote?->coverage);
+        self::assertSame(100.0, $recomputedNote->coverage->project->percentage);
+        self::assertSame(100.0, $recomputedNote->coverage->items['App\Service\Calculator']->percentage);
 
         // Verify push failure returns Command::FAILURE
         $pushFailExit = $tester->execute([
@@ -323,12 +324,12 @@ final class BackfillCommandTest extends TestCase
             $this->runGit(['add', 'range-file.txt']);
             $this->runGit(['commit', '-m', sprintf('Range commit %02d', $i)]);
             $sha = $this->runGit(['rev-parse', 'HEAD']);
-            $storage->recordNote(new CoverageSummary(new ItemMetrics(20, 18)), $sha);
+            $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(20, 18))), $sha);
             $annotatedShas[$i] = $sha;
         }
 
         $fastCmd = <<<'SH'
-        cat <<XML > coverage.xml
+        cat <<XML > custom-clover.xml
         <?xml version="1.0" encoding="UTF-8"?>
         <coverage>
           <project>
@@ -347,18 +348,19 @@ final class BackfillCommandTest extends TestCase
         $rangeExit = $tester->execute([
             'range' => 'v0.1.0..HEAD',
             '--command' => $fastCmd,
+            '--clover' => 'custom-clover.xml',
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $rangeExit);
         self::assertNull($storage->readNote($baseSha));
 
         $backfilledNote = $storage->readNote($missingSha);
-        self::assertNotNull($backfilledNote);
-        self::assertSame(100.0, $backfilledNote->project->percentage);
+        self::assertNotNull($backfilledNote?->coverage);
+        self::assertSame(100.0, $backfilledNote->coverage->project->percentage);
 
         $preservedNote = $storage->readNote($annotatedShas[11]);
-        self::assertNotNull($preservedNote);
-        self::assertSame(90.0, $preservedNote->project->percentage);
+        self::assertNotNull($preservedNote?->coverage);
+        self::assertSame(90.0, $preservedNote->coverage->project->percentage);
 
         // Explicit --limit with --force only overwrites the newest commit in the range
         $limitedForceExit = $tester->execute([
@@ -366,17 +368,18 @@ final class BackfillCommandTest extends TestCase
             '--limit' => '1',
             '--force' => true,
             '--command' => $fastCmd,
+            '--clover' => 'custom-clover.xml',
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $limitedForceExit);
 
         $overwrittenNote = $storage->readNote($annotatedShas[11]);
-        self::assertNotNull($overwrittenNote);
-        self::assertSame(100.0, $overwrittenNote->project->percentage);
+        self::assertNotNull($overwrittenNote?->coverage);
+        self::assertSame(100.0, $overwrittenNote->coverage->project->percentage);
 
         $untouchedNote = $storage->readNote($annotatedShas[10]);
-        self::assertNotNull($untouchedNote);
-        self::assertSame(90.0, $untouchedNote->project->percentage);
+        self::assertNotNull($untouchedNote?->coverage);
+        self::assertSame(90.0, $untouchedNote->coverage->project->percentage);
 
         // Empty commit range exits cleanly without attempting to push
         $emptyExit = $tester->execute([

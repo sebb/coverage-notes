@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Serializer;
 
-use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Diff\CoverageDiff;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
 use Symfony\Component\PropertyInfo\PropertyInfoExtractor;
@@ -14,13 +14,14 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactory;
 use Symfony\Component\Serializer\Mapping\Loader\AttributeLoader;
 use Symfony\Component\Serializer\NameConverter\CamelCaseToSnakeCaseNameConverter;
+use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
 use Symfony\Component\Serializer\Normalizer\ArrayDenormalizer;
 use Symfony\Component\Serializer\Normalizer\BackedEnumNormalizer;
 use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
 use Symfony\Component\Serializer\Serializer;
 use Symfony\Component\Serializer\SerializerInterface;
 
-final readonly class CoverageSerializer
+final readonly class QualitySerializer
 {
     private const int JSON_OPTIONS = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION;
 
@@ -31,19 +32,20 @@ final readonly class CoverageSerializer
         $this->serializer = $serializer ?? self::createDefaultSerializer();
     }
 
-    public function serializeSummary(CoverageSummary $summary): string
+    public function serializeSnapshot(QualitySnapshot $snapshot): string
     {
-        return $this->serializer->serialize($summary, JsonEncoder::FORMAT, [
+        return $this->serializer->serialize($snapshot, JsonEncoder::FORMAT, [
             JsonEncode::OPTIONS => self::JSON_OPTIONS,
+            AbstractObjectNormalizer::SKIP_NULL_VALUES => true,
         ]) . "\n";
     }
 
-    public function deserializeSummary(string $json): CoverageSummary
+    public function deserializeSnapshot(string $json): QualitySnapshot
     {
-        /** @var CoverageSummary $summary */
-        $summary = $this->serializer->deserialize($json, CoverageSummary::class, JsonEncoder::FORMAT);
+        /** @var QualitySnapshot $snapshot */
+        $snapshot = $this->serializer->deserialize($json, QualitySnapshot::class, JsonEncoder::FORMAT);
 
-        return $summary;
+        return $snapshot;
     }
 
     public function serializeDiff(CoverageDiff $diff): string

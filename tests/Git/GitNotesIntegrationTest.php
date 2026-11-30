@@ -8,8 +8,12 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sebb\QualityNotes\Command\CompareCommand;
 use Sebb\QualityNotes\Command\RecordCommand;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Snapshot\MetricSection;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
@@ -58,7 +62,7 @@ final class GitNotesIntegrationTest extends TestCase
         $storage = new GitNotesStorage($this->tempRepoDir);
         $recordTester = new CommandTester(new RecordCommand(storage: $storage));
         $exitCode = $recordTester->execute([
-            'clover-file' => $clover1,
+            '--clover' => $clover1,
             '--workspace' => $this->tempRepoDir,
             '--push' => true,
         ]);
@@ -76,7 +80,7 @@ final class GitNotesIntegrationTest extends TestCase
         file_put_contents($clover2, $this->buildCloverXml(100, 82));
 
         $exitCode2 = $recordTester->execute([
-            'clover-file' => $clover2,
+            '--clover' => $clover2,
             '--workspace' => $this->tempRepoDir,
             '--push' => true,
         ]);
@@ -102,18 +106,24 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertNull($storage->resolveBaseline('origin/main', BaselineResolutionStrategy::MergeBase, maxWalkBack: 0));
 
         // Verify resolveBaseline walks back from Commit 3 (merge-base) to Commit 2
-        $resolved = $storage->resolveBaseline('origin/main', BaselineResolutionStrategy::MergeBase);
+        $resolved = $storage->resolveBaseline(
+            'origin/main',
+            BaselineResolutionStrategy::MergeBase,
+            requiredSection: MetricSection::Coverage,
+        );
         self::assertNotNull($resolved);
         self::assertSame($commit2Sha, $resolved->commitSha);
         self::assertSame(1, $resolved->commitsBehindTarget);
-        self::assertSame(82.0, $resolved->summary->project->percentage);
+        self::assertNotNull($resolved->snapshot->coverage);
+        self::assertSame(82.0, $resolved->snapshot->coverage->project->percentage);
 
         // Verify direct strategy pointing directly at Commit 1
         $resolvedDirect = $storage->resolveBaseline($commit1Sha, BaselineResolutionStrategy::Direct);
         self::assertNotNull($resolvedDirect);
         self::assertSame($commit1Sha, $resolvedDirect->commitSha);
         self::assertSame(0, $resolvedDirect->commitsBehindTarget);
-        self::assertSame(80.0, $resolvedDirect->summary->project->percentage);
+        self::assertNotNull($resolvedDirect->snapshot->coverage);
+        self::assertSame(80.0, $resolvedDirect->snapshot->coverage->project->percentage);
 
         // 5. Compare current coverage (85%) against origin/main in markdown, console, and json formats
         $cloverCurrent = $this->tempRepoDir . '/coverage-current.xml';
@@ -121,7 +131,7 @@ final class GitNotesIntegrationTest extends TestCase
 
         $compareTester = new CommandTester(new CompareCommand(storage: $storage));
         $markdownExit = $compareTester->execute([
-            'clover-file' => $cloverCurrent,
+            '--clover' => $cloverCurrent,
             '--base' => 'origin/main',
             '--workspace' => $this->tempRepoDir,
             '--format' => 'markdown',
@@ -135,7 +145,7 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertStringContainsString('*(1 commit behind target)*', $markdownDisplay);
 
         $consoleExit = $compareTester->execute([
-            'clover-file' => $cloverCurrent,
+            '--clover' => $cloverCurrent,
             '--base' => 'origin/main',
             '--workspace' => $this->tempRepoDir,
             '--no-fetch' => true,
@@ -145,7 +155,7 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertStringContainsString('Overall Coverage: 82.00% ➔ 85.00%', $compareTester->getDisplay());
 
         $jsonExit = $compareTester->execute([
-            'clover-file' => $cloverCurrent,
+            '--clover' => $cloverCurrent,
             '--base' => $commit1Sha,
             '--strategy' => 'direct',
             '--workspace' => $this->tempRepoDir,
@@ -163,7 +173,7 @@ final class GitNotesIntegrationTest extends TestCase
         file_put_contents($cloverDropped, $this->buildCloverXml(100, 75));
 
         $dropExit = $compareTester->execute([
-            'clover-file' => $cloverDropped,
+            '--clover' => $cloverDropped,
             '--base' => 'origin/main',
             '--workspace' => $this->tempRepoDir,
             '--no-fetch' => true,
@@ -173,7 +183,7 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertStringContainsString('exceeds the maximum allowed drop', $compareTester->getDisplay());
 
         $failUnderExit = $compareTester->execute([
-            'clover-file' => $cloverDropped,
+            '--clover' => $cloverDropped,
             '--base' => 'origin/main',
             '--workspace' => $this->tempRepoDir,
             '--no-fetch' => true,
@@ -195,9 +205,16 @@ final class GitNotesIntegrationTest extends TestCase
         $storage = new GitNotesStorage($this->tempRepoDir);
         $recordTester = new CommandTester(new RecordCommand(storage: $storage));
 
+        // Missing collector option fails clearly
+        $noCollectorRecordExit = $recordTester->execute([
+            '--workspace' => $this->tempRepoDir,
+        ]);
+        self::assertSame(Command::FAILURE, $noCollectorRecordExit);
+        self::assertStringContainsString('No metric inputs provided', $recordTester->getDisplay());
+
         // Dry run outputs JSON without touching git notes
         $dryExit = $recordTester->execute([
-            'clover-file' => $clover,
+            '--clover' => $clover,
             '--workspace' => $this->tempRepoDir,
             '--dry-run' => true,
         ]);
@@ -205,16 +222,38 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertStringContainsString('"percentage": 80.0', $recordTester->getDisplay());
         self::assertNull($storage->readNote('HEAD'));
 
+        // Record with --replace overwrites existing note cleanly
+        $recordExit = $recordTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->tempRepoDir,
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $recordExit);
+
+        $cloverReplaced = $this->tempRepoDir . '/coverage-replaced.xml';
+        file_put_contents($cloverReplaced, $this->buildCloverXml(50, 45));
+        $replaceExit = $recordTester->execute([
+            '--clover' => $cloverReplaced,
+            '--workspace' => $this->tempRepoDir,
+            '--no-fetch' => true,
+            '--replace' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $replaceExit);
+        $replacedNote = (new GitNotesStorage($this->tempRepoDir))->readNote('HEAD');
+        self::assertNotNull($replacedNote);
+        self::assertNotNull($replacedNote->coverage);
+        self::assertSame(90.0, $replacedNote->coverage->project->percentage);
+
         // Missing clover file fails cleanly
         $missingRecordExit = $recordTester->execute([
-            'clover-file' => $this->tempRepoDir . '/missing.xml',
+            '--clover' => $this->tempRepoDir . '/missing.xml',
             '--workspace' => $this->tempRepoDir,
         ]);
         self::assertSame(Command::FAILURE, $missingRecordExit);
 
         // Invalid commit reference fails cleanly
         $badCommitExit = $recordTester->execute([
-            'clover-file' => $clover,
+            '--clover' => $clover,
             '--commit' => 'nonexistent-ref',
             '--workspace' => $this->tempRepoDir,
             '--no-fetch' => true,
@@ -222,10 +261,16 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertSame(Command::FAILURE, $badCommitExit);
         self::assertStringContainsString('Could not resolve Git reference', $recordTester->getDisplay());
 
-        // Compare with missing clover file fails cleanly
+        // Compare without collector option or with missing clover file fails cleanly
         $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $noCollectorCompareExit = $compareTester->execute([
+            '--workspace' => $this->tempRepoDir,
+        ]);
+        self::assertSame(Command::FAILURE, $noCollectorCompareExit);
+        self::assertStringContainsString('No metric inputs provided', $compareTester->getDisplay());
+
         $missingCompareExit = $compareTester->execute([
-            'clover-file' => $this->tempRepoDir . '/missing.xml',
+            '--clover' => $this->tempRepoDir . '/missing.xml',
             '--workspace' => $this->tempRepoDir,
         ]);
         self::assertSame(Command::FAILURE, $missingCompareExit);
@@ -236,6 +281,56 @@ final class GitNotesIntegrationTest extends TestCase
         // Pushing to nonexistent remote throws RuntimeException
         $this->expectException(RuntimeException::class);
         $storage->pushNotes(remote: 'nonexistent-remote');
+    }
+
+    public function testConcurrentNotePushesMergeSectionsAcrossClones(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "v1\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 1']);
+        $commit1Sha = $this->runGit(['rev-parse', 'HEAD']);
+
+        file_put_contents($this->tempRepoDir . '/app.txt', "v2\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 2']);
+        $commit2Sha = $this->runGit(['rev-parse', 'HEAD']);
+        $this->runGit(['push', '-u', 'origin', 'main']);
+
+        // Clone B shares the same remote and commits/notes state
+        $cloneBDir = $this->tempRootDir . '/clone-b';
+        $this->runGit(['clone', $this->tempRemoteDir, $cloneBDir], $this->tempRootDir);
+        $this->runGit(['config', 'user.name', 'Clone B'], $cloneBDir);
+        $this->runGit(['config', 'user.email', 'clone-b@example.com'], $cloneBDir);
+
+        $storageA = new GitNotesStorage($this->tempRepoDir);
+        $storageB = new GitNotesStorage($cloneBDir);
+
+        // Clone A records coverage on Commit 1 and pushes
+        $storageA->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
+            $commit1Sha,
+        );
+        $storageA->pushNotes();
+
+        // Clone B records coverage on Commit 1 (different blob) and Commit 2, then pushes without prior fetch
+        $storageB->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 85))),
+            $commit1Sha,
+        );
+        $storageB->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 90))),
+            $commit2Sha,
+        );
+        $storageB->pushNotes();
+
+        // Clone A fetches and verifies both Commit 1 (local-wins merge -> 85%) and Commit 2 (90%) are present
+        self::assertTrue($storageA->fetchNotes());
+        $note1 = $storageA->readNote($commit1Sha);
+        $note2 = $storageA->readNote($commit2Sha);
+        self::assertNotNull($note1?->coverage);
+        self::assertNotNull($note2?->coverage);
+        self::assertSame(85.0, $note1->coverage->project->percentage);
+        self::assertSame(90.0, $note2->coverage->project->percentage);
     }
 
     /**
