@@ -52,6 +52,8 @@ final readonly class GitNotesStorage
 
             if ($remoteSnapshot !== null && $localSnapshot !== null) {
                 $this->writeSnapshot($remoteSnapshot->merge($localSnapshot), $commitSha, $notesRef);
+            } elseif ($remoteSnapshot !== null) {
+                $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
             }
         }
 
@@ -73,16 +75,13 @@ final readonly class GitNotesStorage
         QualitySnapshot $snapshot,
         string $targetRef = 'HEAD',
         string $notesRef = self::DEFAULT_NOTES_REF,
-        bool $merge = true,
     ): string {
         $commitSha = $this->resolveCommitSha($targetRef);
 
         $snapshotToWrite = $snapshot;
-        if ($merge) {
-            $existing = $this->readNote($commitSha, $notesRef);
-            if ($existing !== null) {
-                $snapshotToWrite = $existing->merge($snapshot);
-            }
+        $existing = $this->readNote($commitSha, $notesRef);
+        if ($existing !== null) {
+            $snapshotToWrite = $existing->merge($snapshot);
         }
 
         $this->writeSnapshot($snapshotToWrite, $commitSha, $notesRef);
@@ -96,7 +95,9 @@ final readonly class GitNotesStorage
         $attempts = max(1, $maxAttempts);
 
         for ($attempt = 1; $attempt <= $attempts; ++$attempt) {
-            $this->fetchNotes($notesRef, $remote);
+            if (!$this->fetchNotes($notesRef, $remote)) {
+                throw new RuntimeException(sprintf('Failed to push git notes ref "%s" to "%s": failed to synchronize remote notes before pushing.', $normalizedRef, $remote));
+            }
 
             $pushProcess = $this->createProcess([
                 'git',
@@ -112,12 +113,13 @@ final readonly class GitNotesStorage
 
             $errorOutput = trim($pushProcess->getErrorOutput() ?: $pushProcess->getOutput());
             $isConflict = str_contains($errorOutput, 'non-fast-forward')
-                || str_contains($errorOutput, 'fetch first')
-                || str_contains($errorOutput, '[rejected]');
+                || str_contains($errorOutput, 'fetch first');
 
             if (!$isConflict || $attempt === $attempts) {
                 throw new RuntimeException(sprintf('Failed to push git notes ref "%s" to "%s": %s', $normalizedRef, $remote, $errorOutput));
             }
+
+            usleep(100_000 * $attempt);
         }
     }
 

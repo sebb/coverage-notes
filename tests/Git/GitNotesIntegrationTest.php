@@ -212,7 +212,7 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertSame(Command::FAILURE, $noCollectorRecordExit);
         self::assertStringContainsString('No metric inputs provided', $recordTester->getDisplay());
 
-        // Dry run outputs JSON without touching git notes
+        // Dry run outputs JSON without touching git notes or emitting "empty"
         $dryExit = $recordTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->tempRepoDir,
@@ -220,29 +220,35 @@ final class GitNotesIntegrationTest extends TestCase
         ]);
         self::assertSame(Command::SUCCESS, $dryExit);
         self::assertStringContainsString('"percentage": 80.0', $recordTester->getDisplay());
+        self::assertStringNotContainsString('"empty"', $recordTester->getDisplay());
         self::assertNull($storage->readNote('HEAD'));
 
-        // Record with --replace overwrites existing note cleanly
-        $recordExit = $recordTester->execute([
+        // Recording coverage onto a commit with an existing unknown section preserves that section
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"complexity":{"max":7,"items":{}}}', 'HEAD']);
+        $mergeExit = $recordTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->tempRepoDir,
             '--no-fetch' => true,
         ]);
-        self::assertSame(Command::SUCCESS, $recordExit);
+        self::assertSame(Command::SUCCESS, $mergeExit);
+        $rawMergedNote = $this->runGit(['notes', '--ref=quality', 'show', 'HEAD']);
+        self::assertStringContainsString('"items": {}', $rawMergedNote);
+        $decodedMergedNote = json_decode($rawMergedNote, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decodedMergedNote);
+        self::assertSame(['version', 'coverage', 'complexity'], array_keys($decodedMergedNote));
 
-        $cloverReplaced = $this->tempRepoDir . '/coverage-replaced.xml';
-        file_put_contents($cloverReplaced, $this->buildCloverXml(50, 45));
-        $replaceExit = $recordTester->execute([
-            '--clover' => $cloverReplaced,
+        // Recording onto a commit with an unsupported newer schema version fails cleanly without overwriting
+        $v2Json = '{"version":2,"complexity":{"max":9}}';
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', $v2Json, 'HEAD']);
+        $v2RecordExit = $recordTester->execute([
+            '--clover' => $clover,
             '--workspace' => $this->tempRepoDir,
             '--no-fetch' => true,
-            '--replace' => true,
         ]);
-        self::assertSame(Command::SUCCESS, $replaceExit);
-        $replacedNote = (new GitNotesStorage($this->tempRepoDir))->readNote('HEAD');
-        self::assertNotNull($replacedNote);
-        self::assertNotNull($replacedNote->coverage);
-        self::assertSame(90.0, $replacedNote->coverage->project->percentage);
+        self::assertSame(Command::FAILURE, $v2RecordExit);
+        self::assertStringContainsString('unsupported schema version', $recordTester->getDisplay());
+        self::assertSame($v2Json, $this->runGit(['notes', '--ref=quality', 'show', 'HEAD']));
+        $this->runGit(['notes', '--ref=quality', 'remove', 'HEAD']);
 
         // Missing clover file fails cleanly
         $missingRecordExit = $recordTester->execute([
@@ -331,6 +337,156 @@ final class GitNotesIntegrationTest extends TestCase
         self::assertNotNull($note2?->coverage);
         self::assertSame(85.0, $note1->coverage->project->percentage);
         self::assertSame(90.0, $note2->coverage->project->percentage);
+    }
+
+    public function testResolveBaselineWithRequiredSectionSkipsNonCoverageNotes(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "c1\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 1 with coverage']);
+        $commit1Sha = $this->runGit(['rev-parse', 'HEAD']);
+
+        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
+            $commit1Sha,
+        );
+
+        // Merge-base commit has a valid note without a coverage section
+        file_put_contents($this->tempRepoDir . '/app.txt', "c2\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 2 complexity only']);
+        $commit2Sha = $this->runGit(['rev-parse', 'HEAD']);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"complexity":{"max":7}}', $commit2Sha]);
+        $this->runGit(['push', '-u', 'origin', 'main']);
+
+        $this->runGit(['checkout', '-b', 'feature/test']);
+        file_put_contents($this->tempRepoDir . '/app.txt', "feature\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Feature commit']);
+
+        // Without requiredSection, Commit 2 itself matches; with MetricSection::Coverage, walk-back skips Commit 2 to Commit 1
+        $unfiltered = $storage->resolveBaseline('origin/main', BaselineResolutionStrategy::MergeBase);
+        self::assertNotNull($unfiltered);
+        self::assertSame($commit2Sha, $unfiltered->commitSha);
+        self::assertSame(0, $unfiltered->commitsBehindTarget);
+
+        $filtered = $storage->resolveBaseline(
+            'origin/main',
+            BaselineResolutionStrategy::MergeBase,
+            requiredSection: MetricSection::Coverage,
+        );
+        self::assertNotNull($filtered);
+        self::assertSame($commit1Sha, $filtered->commitSha);
+        self::assertSame(1, $filtered->commitsBehindTarget);
+        self::assertNotNull($filtered->snapshot->coverage);
+        self::assertSame(80.0, $filtered->snapshot->coverage->project->percentage);
+    }
+
+    public function testFetchNotesPrefersValidRemoteNoteOverMalformedLocalNote(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "v1\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 1']);
+        $commit1Sha = $this->runGit(['rev-parse', 'HEAD']);
+        $this->runGit(['push', '-u', 'origin', 'main']);
+
+        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
+            $commit1Sha,
+        );
+        $storage->pushNotes();
+
+        // Replace local note with malformed content
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', 'not-valid-json', $commit1Sha]);
+        self::assertNull($storage->readNote($commit1Sha));
+
+        self::assertTrue($storage->fetchNotes());
+        $recovered = (new GitNotesStorage($this->tempRepoDir))->readNote($commit1Sha);
+        self::assertNotNull($recovered?->coverage);
+        self::assertSame(80.0, $recovered->coverage->project->percentage);
+    }
+
+    public function testPushNotesRetriesOnRaceAndAbortsOnNonRaceRejection(): void
+    {
+        file_put_contents($this->tempRepoDir . '/app.txt', "v1\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 1']);
+        $commit1Sha = $this->runGit(['rev-parse', 'HEAD']);
+
+        file_put_contents($this->tempRepoDir . '/app.txt', "v2\n");
+        $this->runGit(['add', 'app.txt']);
+        $this->runGit(['commit', '-m', 'Commit 2']);
+        $commit2Sha = $this->runGit(['rev-parse', 'HEAD']);
+        $this->runGit(['push', '-u', 'origin', 'main']);
+
+        // Clone A creates a complexity-only note on Commit 1 and stages it in a temporary ref on origin
+        $cloneADir = $this->tempRootDir . '/clone-a';
+        $this->runGit(['clone', $this->tempRemoteDir, $cloneADir], $this->tempRootDir);
+        $this->runGit(['config', 'user.name', 'Clone A'], $cloneADir);
+        $this->runGit(['config', 'user.email', 'clone-a@example.com'], $cloneADir);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"complexity":{"max":7}}', $commit1Sha], $cloneADir);
+        $this->runGit(['push', 'origin', 'refs/notes/quality:refs/tmp/clone-a-notes'], $cloneADir);
+
+        // One-shot pre-receive hook simulates Clone A winning the push race between Clone B's fetch and push
+        $raceMarker = $this->tempRootDir . '/race-once.marker';
+        file_put_contents($raceMarker, '1');
+        $hookPath = $this->tempRemoteDir . '/hooks/pre-receive';
+        file_put_contents($hookPath, <<<SH
+        #!/bin/sh
+        if [ -f "{$raceMarker}" ]; then
+            rm -f "{$raceMarker}"
+            git update-ref refs/notes/quality refs/tmp/clone-a-notes
+            echo "error: failed to push some refs (non-fast-forward)" >&2
+            exit 1
+        fi
+        exit 0
+        SH);
+        chmod($hookPath, 0755);
+
+        $storageB = new GitNotesStorage($this->tempRepoDir);
+        $storageB->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 88))),
+            $commit1Sha,
+        );
+        $storageB->pushNotes();
+
+        // Attempt 1 tripped the hook and deleted the marker; attempt 2 merged both sections and succeeded
+        self::assertFileDoesNotExist($raceMarker);
+
+        $storageA = new GitNotesStorage($cloneADir);
+        self::assertTrue($storageA->fetchNotes());
+        $rawMerged = $this->runGit(['notes', '--ref=quality', 'show', $commit1Sha], $cloneADir);
+        $decodedMerged = json_decode($rawMerged, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decodedMerged);
+        self::assertArrayHasKey('coverage', $decodedMerged);
+        self::assertArrayHasKey('complexity', $decodedMerged);
+
+        // Non-race rejection (e.g. protected ref) must fail immediately after 1 attempt without retrying
+        $counterFile = $this->tempRootDir . '/reject-count.txt';
+        file_put_contents($counterFile, '0');
+        file_put_contents($hookPath, <<<SH
+        #!/bin/sh
+        count=\$(cat "{$counterFile}")
+        echo \$((count + 1)) > "{$counterFile}"
+        echo "! [remote rejected] refs/notes/quality -> refs/notes/quality (protected ref)" >&2
+        exit 1
+        SH);
+        chmod($hookPath, 0755);
+
+        $storageB->recordNote(
+            new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 92))),
+            $commit2Sha,
+        );
+
+        try {
+            $storageB->pushNotes();
+            self::fail('Expected pushNotes() to throw RuntimeException on protected-ref rejection.');
+        } catch (RuntimeException $e) {
+            self::assertStringContainsString('protected ref', $e->getMessage());
+            self::assertSame('1', trim((string) file_get_contents($counterFile)));
+        }
     }
 
     /**

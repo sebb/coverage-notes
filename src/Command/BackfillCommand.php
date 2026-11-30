@@ -117,7 +117,7 @@ final readonly class BackfillCommand
                     }
 
                     $summary = $this->parser->parseFile($cloverPath, $worktreeDir);
-                    $storage->recordNote(new QualitySnapshot(coverage: $summary), $entry->commitSha, $ref, merge: true);
+                    $storage->recordNote(new QualitySnapshot(coverage: $summary), $entry->commitSha, $ref);
                     ++$recordedCount;
 
                     $output->writeln(sprintf(

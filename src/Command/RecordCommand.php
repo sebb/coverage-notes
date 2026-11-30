@@ -43,8 +43,6 @@ final readonly class RecordCommand
         bool $fetch = true,
         #[Option(description: 'Push the updated quality notes ref to the remote repository', shortcut: 'p')]
         bool $push = false,
-        #[Option(description: 'Replace any existing quality note on the commit instead of merging sections')]
-        bool $replace = false,
         #[Option(description: 'Print the generated JSON quality note to stdout without writing to Git')]
         bool $dryRun = false,
     ): int {
@@ -79,7 +77,7 @@ final readonly class RecordCommand
                 $storage->fetchNotes($ref, $remote);
             }
 
-            $sha = $storage->recordNote($snapshot, $commit, $ref, merge: !$replace);
+            $sha = $storage->recordNote($snapshot, $commit, $ref);
             $output->writeln(sprintf(
                 '<info>Recorded quality note on commit</info> <comment>%s</comment> <info>(%.2f%%, %d/%d statements, %d items).</info>',
                 substr($sha, 0, 7),

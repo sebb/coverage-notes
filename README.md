@@ -118,7 +118,6 @@ Options:
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch remote notes before recording (default: `--fetch`)
 - `-p, --push` — Merge with remote notes and push `refs/notes/<ref>`
-- `--replace` — Replace any existing quality note on the commit instead of merging sections
 - `--dry-run` — Output the generated JSON note without writing to Git
 
 ### `compare`

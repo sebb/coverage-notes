@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Tests\Snapshot;
 
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
@@ -29,13 +31,15 @@ final class QualitySnapshotTest extends TestCase
         self::assertTrue($withCoverage->hasSection(MetricSection::Coverage));
     }
 
-    public function testSerializationOmitsNullSectionsAndIgnoresUnknownTopLevelKeys(): void
+    public function testSerializationOmitsNullSectionsAndPreservesUnknownTopLevelKeys(): void
     {
         $serializer = new QualitySerializer();
 
         $emptyJson = $serializer->serializeSnapshot(new QualitySnapshot());
-        self::assertStringContainsString('"version": 1', $emptyJson);
-        self::assertStringNotContainsString('"coverage"', $emptyJson);
+        $emptyDecoded = json_decode($emptyJson, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($emptyDecoded);
+        self::assertSame(['version'], array_keys($emptyDecoded));
+        self::assertSame(1, $emptyDecoded['version']);
 
         $snapshot = new QualitySnapshot(
             coverage: new CoverageSummary(
@@ -45,8 +49,9 @@ final class QualitySnapshotTest extends TestCase
         );
 
         $json = $serializer->serializeSnapshot($snapshot);
-        self::assertStringContainsString('"version": 1', $json);
-        self::assertStringContainsString('"coverage": {', $json);
+        $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+        self::assertSame(['version', 'coverage'], array_keys($decoded));
         self::assertEquals($snapshot, $serializer->deserializeSnapshot($json));
 
         $forwardCompatibleJson = <<<'JSON'
@@ -63,7 +68,8 @@ final class QualitySnapshotTest extends TestCase
           "complexity": {
             "project": {
               "max": 12
-            }
+            },
+            "items": {}
           },
           "future_metric": 123
         }
@@ -73,6 +79,43 @@ final class QualitySnapshotTest extends TestCase
         self::assertSame(1, $deserialized->version);
         self::assertNotNull($deserialized->coverage);
         self::assertSame(80.0, $deserialized->coverage->project->percentage);
+
+        $merged = $deserialized->merge(new QualitySnapshot(
+            coverage: new CoverageSummary(new ItemMetrics(statements: 50, covered: 45)),
+        ));
+        $mergedJson = $serializer->serializeSnapshot($merged);
+        self::assertStringContainsString('"items": {}', $mergedJson);
+        $mergedDecoded = json_decode($mergedJson, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($mergedDecoded);
+        self::assertSame(['version', 'coverage', 'complexity', 'future_metric'], array_keys($mergedDecoded));
+        self::assertSame(123, $mergedDecoded['future_metric']);
+    }
+
+    public function testRejectsLegacyFlatNoteFormat(): void
+    {
+        $serializer = new QualitySerializer();
+        $legacyJson = '{"project":{"statements":50,"covered":40,"percentage":80.0},"items":{},"version":1}';
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Legacy flat coverage note format is not supported.');
+        $serializer->deserializeSnapshot($legacyJson);
+    }
+
+    public function testUnsupportedNewerVersionIsNotEmptyAndRefusesMerge(): void
+    {
+        $serializer = new QualitySerializer();
+        $v2Json = '{"version":2,"coverage":{"project":{"statements":50,"covered":40,"percentage":80.0}},"complexity":{"max":5}}';
+
+        $v2Snapshot = $serializer->deserializeSnapshot($v2Json);
+        self::assertSame(2, $v2Snapshot->version);
+        self::assertFalse($v2Snapshot->isEmpty());
+        self::assertFalse($v2Snapshot->hasSection(MetricSection::Coverage));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('unsupported schema version');
+        $v2Snapshot->merge(new QualitySnapshot(
+            coverage: new CoverageSummary(new ItemMetrics(statements: 50, covered: 45)),
+        ));
     }
 
     public function testMergePreservesExistingSectionsAndOverwritesIncomingOnes(): void
