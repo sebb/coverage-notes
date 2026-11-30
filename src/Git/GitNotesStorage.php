@@ -13,12 +13,7 @@ use Throwable;
 final readonly class GitNotesStorage
 {
     public const string DEFAULT_NOTES_REF = 'coverage';
-    public const int DEFAULT_HISTORY_LIMIT = 10;
-
-    public static function isCommitRange(string $revision): bool
-    {
-        return str_contains($revision, '..');
-    }
+    public const int DEFAULT_MAX_WALK_BACK = 50;
 
     public function __construct(
         private ?string $workingDirectory = null,
@@ -133,7 +128,8 @@ final readonly class GitNotesStorage
         string $baseRef = 'origin/main',
         BaselineResolutionStrategy $strategy = BaselineResolutionStrategy::MergeBase,
         string $notesRef = self::DEFAULT_NOTES_REF,
-        int $maxWalkBack = 50,
+        int $maxWalkBack = self::DEFAULT_MAX_WALK_BACK,
+        bool $firstParentOnly = false,
     ): ?ResolvedBaseline {
         $targetCommit = match ($strategy) {
             BaselineResolutionStrategy::MergeBase => $this->resolveMergeBase($baseRef, 'HEAD'),
@@ -157,13 +153,20 @@ final readonly class GitNotesStorage
             return null;
         }
 
-        $revListProcess = $this->createProcess([
+        $revListCommand = [
             'git',
             'rev-list',
-            $targetCommit,
-            '-n',
-            (string) ($maxWalkBack + 1),
-        ]);
+        ];
+
+        if ($firstParentOnly) {
+            $revListCommand[] = '--first-parent';
+        }
+
+        $revListCommand[] = $targetCommit;
+        $revListCommand[] = '-n';
+        $revListCommand[] = (string) ($maxWalkBack + 1);
+
+        $revListProcess = $this->createProcess($revListCommand);
         $revListProcess->run();
 
         if (!$revListProcess->isSuccessful()) {
@@ -197,7 +200,7 @@ final readonly class GitNotesStorage
      * @return list<HistoryEntry>
      */
     public function getHistory(
-        ?int $limit = self::DEFAULT_HISTORY_LIMIT,
+        ?int $limit = 10,
         string $revisionRange = 'HEAD',
         string $notesRef = self::DEFAULT_NOTES_REF,
         bool $includeNotes = true,
@@ -205,7 +208,7 @@ final readonly class GitNotesStorage
         $command = [
             'git',
             'log',
-            '--format=%H%x09%h%x09%cs%x09%s',
+            '--format=%H%x09%h%x09%cs%x09%P%x09%s',
         ];
 
         if ($limit !== null) {
@@ -225,24 +228,26 @@ final readonly class GitNotesStorage
         }
 
         $lines = array_filter(
-            explode("\n", trim($process->getOutput())),
+            explode("\n", trim($process->getOutput(), "\r\n")),
             static fn (string $line): bool => $line !== '',
         );
 
         $entries = [];
         foreach ($lines as $line) {
-            $parts = explode("\t", $line, 4);
-            if (count($parts) < 4) {
+            $parts = explode("\t", $line, 5);
+            if (count($parts) < 5) {
                 continue;
             }
 
-            [$fullSha, $shortSha, $date, $subject] = $parts;
+            [$fullSha, $shortSha, $date, $parents, $subject] = $parts;
+            $firstParentSha = $parents !== '' ? explode(' ', $parents, 2)[0] : null;
             $entries[] = new HistoryEntry(
                 commitSha: $fullSha,
                 shortSha: $shortSha,
                 subject: $subject,
                 committedAt: $date,
                 summary: $includeNotes ? $this->readNote($fullSha, $notesRef) : null,
+                firstParentSha: $firstParentSha,
             );
         }
 

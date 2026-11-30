@@ -155,19 +155,20 @@ Up from 80.00% vs `a1b2c3d` · 85/100 statements
 
 ### `history`
 
-Inspect recent commits or a Git commit range along with their coverage evolution (the oldest displayed commit with coverage computes its delta against the nearest preceding coverage note):
+Inspect recent commits or a double-/triple-dot Git commit range along with their coverage evolution (each commit with coverage computes its delta against the nearest preceding coverage note along its first-parent chain, walking up to 50 first-parent commits back outside the displayed commits):
 
 ```bash
 bin/coverage-notes history --limit=10
 bin/coverage-notes history v0.1.0..v0.2.0
 bin/coverage-notes history main..HEAD
+bin/coverage-notes history main...feature
 ```
 
 Arguments:
-- `[<range>]` — Optional Git commit range or reference to inspect (e.g. `v0.1.0..v0.2.0`, `main..HEAD`; cannot be combined with `--branch`)
+- `[<range>]` — Optional Git commit reference or double-/triple-dot range to inspect (e.g. `v0.1.0..v0.2.0`, `main..HEAD`, `main...feature`; cannot be combined with `--branch`)
 
 Options:
-- `-l, --limit=LIMIT` — Maximum number of commits to display (default: `10` for single refs, unlimited when a commit range is given)
+- `-l, --limit=LIMIT` — Maximum number of commits to display (default: `10` for single refs, unlimited for double-/triple-dot commit ranges)
 - `-b, --branch=BRANCH` — Branch or commit ref to inspect (default: `HEAD`; cannot be combined with `<range>`)
 - `--ref=REF` — Git notes ref namespace (default: `coverage`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
@@ -182,7 +183,7 @@ git log --show-notes=coverage -n 5
 
 ### `backfill`
 
-Populate missing coverage notes on recent commits or a commit range by checking out each commit in a temporary `git worktree` (without touching your working directory):
+Populate missing coverage notes on recent commits or a double-/triple-dot commit range by checking out each commit in a temporary `git worktree` (without touching your working directory):
 
 ```bash
 bin/coverage-notes backfill --limit=10 --push
@@ -190,10 +191,10 @@ bin/coverage-notes backfill v0.1.0..v0.2.0 --push
 ```
 
 Arguments:
-- `[<range>]` — Optional Git commit range or reference to inspect (e.g. `v0.1.0..v0.2.0`, `main..HEAD`; cannot be combined with `--branch`)
+- `[<range>]` — Optional Git commit reference or double-/triple-dot range to inspect (e.g. `v0.1.0..v0.2.0`, `main..HEAD`, `main...feature`; cannot be combined with `--branch`)
 
 Options:
-- `-l, --limit=LIMIT` — Maximum number of commits to inspect (default: `10` for single refs, unlimited when a commit range is given)
+- `-l, --limit=LIMIT` — Maximum number of commits to inspect (default: `10` for single refs, unlimited for double-/triple-dot commit ranges)
 - `-b, --branch=BRANCH` — Branch or commit reference to inspect (default: `HEAD`; cannot be combined with `<range>`)
 - `-c, --command=COMMAND` — Shell command to generate the Clover XML file in the worktree (default: `XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=coverage.xml`)
 - `--clover-file=CLOVER-FILE` — Relative path to the Clover XML file generated inside the worktree (default: `coverage.xml`)

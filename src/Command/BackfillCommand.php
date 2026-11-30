@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\CoverageNotes\Command;
 
+use InvalidArgumentException;
 use RuntimeException;
 use Sebb\CoverageNotes\Coverage\CloverParser;
 use Sebb\CoverageNotes\Git\GitNotesStorage;
@@ -30,9 +31,9 @@ final readonly class BackfillCommand
 
     public function __invoke(
         OutputInterface $output,
-        #[Argument(description: 'Git commit range or reference to inspect (e.g. "v0.1.0..v0.2.0", "main..HEAD")')]
+        #[Argument(description: 'Git commit reference or double-/triple-dot range to inspect (e.g. "v0.1.0..v0.2.0", "main..HEAD", "main...feature")')]
         ?string $range = null,
-        #[Option(description: 'Maximum number of commits to inspect (defaults to 10 unless a commit range is given)', shortcut: 'l')]
+        #[Option(description: 'Maximum number of commits to inspect (defaults to 10 unless a double-/triple-dot range is given)', shortcut: 'l')]
         ?int $limit = null,
         #[Option(description: 'Branch or commit reference to inspect (defaults to "HEAD"; cannot be combined with the range argument)', shortcut: 'b')]
         ?string $branch = null,
@@ -51,16 +52,13 @@ final readonly class BackfillCommand
         #[Option(description: 'Push the updated coverage notes ref to the remote repository after backfilling', shortcut: 'p')]
         bool $push = false,
     ): int {
-        if ($range !== null && $branch !== null) {
-            $output->writeln('<error>Cannot specify both a commit range argument and the --branch option.</error>');
+        try {
+            $target = HistoryTarget::resolve($range, $branch, $limit);
+        } catch (InvalidArgumentException $e) {
+            $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
             return Command::FAILURE;
         }
-
-        $target = $range ?? $branch ?? 'HEAD';
-        $effectiveLimit = $limit !== null
-            ? max(1, $limit)
-            : (GitNotesStorage::isCommitRange($target) ? null : GitNotesStorage::DEFAULT_HISTORY_LIMIT);
 
         $storage = $this->storage ?? new GitNotesStorage();
 
@@ -69,7 +67,7 @@ final readonly class BackfillCommand
                 throw new RuntimeException(sprintf('Failed to synchronize coverage notes from remote "%s".', $remote));
             }
 
-            $entries = $storage->getHistory($effectiveLimit, $target, $ref, !$force);
+            $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref, !$force);
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
