@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Git;
 
-use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 
 final readonly class HistoryEntry
 {
@@ -13,7 +13,7 @@ final readonly class HistoryEntry
         public string $shortSha,
         public string $subject,
         public string $committedAt,
-        public ?CoverageSummary $summary,
+        public ?QualitySnapshot $snapshot,
         public ?string $firstParentSha = null,
     ) {
     }

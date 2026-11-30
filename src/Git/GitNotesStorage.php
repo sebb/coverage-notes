@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Git;
 
 use RuntimeException;
-use Sebb\QualityNotes\Coverage\CoverageSummary;
-use Sebb\QualityNotes\Serializer\CoverageSerializer;
+use Sebb\QualityNotes\Serializer\QualitySerializer;
+use Sebb\QualityNotes\Snapshot\MetricSection;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Symfony\Component\Process\Process;
 use Throwable;
 
@@ -17,7 +18,7 @@ final readonly class GitNotesStorage
 
     public function __construct(
         private ?string $workingDirectory = null,
-        private CoverageSerializer $serializer = new CoverageSerializer(),
+        private QualitySerializer $serializer = new QualitySerializer(),
     ) {
     }
 
@@ -38,6 +39,28 @@ final readonly class GitNotesStorage
             return str_contains($fetchProcess->getErrorOutput(), "couldn't find remote ref");
         }
 
+        $localBlobs = $this->listNoteBlobs($notesRef);
+        $remoteBlobs = $this->listNoteBlobs($remoteTrackingRef);
+
+        foreach ($remoteBlobs as $commitSha => $remoteBlobSha) {
+            if (!isset($localBlobs[$commitSha]) || $localBlobs[$commitSha] === $remoteBlobSha) {
+                continue;
+            }
+
+            $remoteSnapshot = $this->readNote($commitSha, $remoteTrackingRef);
+            $localSnapshot = $this->readNote($commitSha, $notesRef);
+
+            if ($remoteSnapshot !== null && $localSnapshot !== null) {
+                if ($remoteSnapshot->version <= QualitySnapshot::CURRENT_VERSION && $localSnapshot->version <= QualitySnapshot::CURRENT_VERSION) {
+                    $this->writeSnapshot($remoteSnapshot->merge($localSnapshot), $commitSha, $notesRef);
+                } elseif ($remoteSnapshot->version > QualitySnapshot::CURRENT_VERSION && $localSnapshot->version <= QualitySnapshot::CURRENT_VERSION) {
+                    $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
+                }
+            } elseif ($remoteSnapshot !== null) {
+                $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
+            }
+        }
+
         $mergeProcess = $this->createProcess([
             'git',
             'notes',
@@ -53,51 +76,62 @@ final readonly class GitNotesStorage
     }
 
     public function recordNote(
-        CoverageSummary $summary,
+        QualitySnapshot $snapshot,
         string $targetRef = 'HEAD',
         string $notesRef = self::DEFAULT_NOTES_REF,
     ): string {
+        if ($snapshot->version < 1 || $snapshot->version > QualitySnapshot::CURRENT_VERSION) {
+            throw new RuntimeException(sprintf('Cannot record quality note with unsupported schema version %d (supported: 1..%d).', $snapshot->version, QualitySnapshot::CURRENT_VERSION));
+        }
+
         $commitSha = $this->resolveCommitSha($targetRef);
 
-        $process = $this->createProcess([
-            'git',
-            'notes',
-            sprintf('--ref=%s', $notesRef),
-            'add',
-            '-f',
-            '-F',
-            '-',
-            $commitSha,
-        ]);
-        $process->setInput($this->serializer->serializeSummary($summary));
-        $process->run();
-
-        if (!$process->isSuccessful()) {
-            throw new RuntimeException(sprintf('Failed to write git note on "%s": %s', $commitSha, trim($process->getErrorOutput() ?: $process->getOutput())));
+        $snapshotToWrite = $snapshot;
+        $existing = $this->readNote($commitSha, $notesRef);
+        if ($existing !== null) {
+            $snapshotToWrite = $existing->merge($snapshot);
         }
+
+        $this->writeSnapshot($snapshotToWrite, $commitSha, $notesRef);
 
         return $commitSha;
     }
 
-    public function pushNotes(string $notesRef = self::DEFAULT_NOTES_REF, string $remote = 'origin'): void
+    public function pushNotes(string $notesRef = self::DEFAULT_NOTES_REF, string $remote = 'origin', int $maxAttempts = 3): void
     {
         $normalizedRef = $this->normalizeNotesRef($notesRef);
-        $this->fetchNotes($notesRef, $remote);
+        $attempts = max(1, $maxAttempts);
 
-        $pushProcess = $this->createProcess([
-            'git',
-            'push',
-            $remote,
-            $normalizedRef,
-        ]);
-        $pushProcess->run();
+        for ($attempt = 1; $attempt <= $attempts; ++$attempt) {
+            if (!$this->fetchNotes($notesRef, $remote)) {
+                throw new RuntimeException(sprintf('Failed to push git notes ref "%s" to "%s": failed to synchronize remote notes before pushing.', $normalizedRef, $remote));
+            }
 
-        if (!$pushProcess->isSuccessful()) {
-            throw new RuntimeException(sprintf('Failed to push git notes ref "%s" to "%s": %s', $normalizedRef, $remote, trim($pushProcess->getErrorOutput() ?: $pushProcess->getOutput())));
+            $pushProcess = $this->createProcess([
+                'git',
+                'push',
+                $remote,
+                $normalizedRef,
+            ]);
+            $pushProcess->run();
+
+            if ($pushProcess->isSuccessful()) {
+                return;
+            }
+
+            $errorOutput = trim($pushProcess->getErrorOutput() ?: $pushProcess->getOutput());
+            $isConflict = str_contains($errorOutput, 'non-fast-forward')
+                || str_contains($errorOutput, 'fetch first');
+
+            if (!$isConflict || $attempt === $attempts) {
+                throw new RuntimeException(sprintf('Failed to push git notes ref "%s" to "%s": %s', $normalizedRef, $remote, $errorOutput));
+            }
+
+            usleep(100_000 * $attempt);
         }
     }
 
-    public function readNote(string $commitRef, string $notesRef = self::DEFAULT_NOTES_REF): ?CoverageSummary
+    public function readNote(string $commitRef, string $notesRef = self::DEFAULT_NOTES_REF): ?QualitySnapshot
     {
         $process = $this->createProcess([
             'git',
@@ -118,7 +152,9 @@ final readonly class GitNotesStorage
         }
 
         try {
-            return $this->serializer->deserializeSummary($output);
+            $snapshot = $this->serializer->deserializeSnapshot($output);
+
+            return $snapshot->isEmpty() ? null : $snapshot;
         } catch (Throwable) {
             return null;
         }
@@ -130,6 +166,7 @@ final readonly class GitNotesStorage
         string $notesRef = self::DEFAULT_NOTES_REF,
         int $maxWalkBack = self::DEFAULT_MAX_WALK_BACK,
         bool $firstParentOnly = false,
+        ?MetricSection $requiredSection = null,
     ): ?ResolvedBaseline {
         $targetCommit = match ($strategy) {
             BaselineResolutionStrategy::MergeBase => $this->resolveMergeBase($baseRef, 'HEAD'),
@@ -140,11 +177,11 @@ final readonly class GitNotesStorage
             return null;
         }
 
-        $directNote = $this->readNote($targetCommit, $notesRef);
+        $directNote = $this->readMatchingNote($targetCommit, $notesRef, $requiredSection);
         if ($directNote !== null) {
             return new ResolvedBaseline(
                 commitSha: $targetCommit,
-                summary: $directNote,
+                snapshot: $directNote,
                 commitsBehindTarget: 0,
             );
         }
@@ -183,11 +220,11 @@ final readonly class GitNotesStorage
                 continue;
             }
 
-            $note = $this->readNote($sha, $notesRef);
+            $note = $this->readMatchingNote($sha, $notesRef, $requiredSection);
             if ($note !== null) {
                 return new ResolvedBaseline(
                     commitSha: $sha,
-                    summary: $note,
+                    snapshot: $note,
                     commitsBehindTarget: $index,
                 );
             }
@@ -246,7 +283,7 @@ final readonly class GitNotesStorage
                 shortSha: $shortSha,
                 subject: $subject,
                 committedAt: $date,
-                summary: $includeNotes ? $this->readNote($fullSha, $notesRef) : null,
+                snapshot: $includeNotes ? $this->readNote($fullSha, $notesRef) : null,
                 firstParentSha: $firstParentSha,
             );
         }
@@ -342,6 +379,74 @@ final readonly class GitNotesStorage
         }
 
         return trim($process->getOutput());
+    }
+
+    private function writeSnapshot(QualitySnapshot $snapshot, string $commitSha, string $notesRef): void
+    {
+        $process = $this->createProcess([
+            'git',
+            'notes',
+            sprintf('--ref=%s', $notesRef),
+            'add',
+            '-f',
+            '-F',
+            '-',
+            $commitSha,
+        ]);
+        $process->setInput($this->serializer->serializeSnapshot($snapshot));
+        $process->run();
+
+        if (!$process->isSuccessful()) {
+            throw new RuntimeException(sprintf('Failed to write git note on "%s": %s', $commitSha, trim($process->getErrorOutput() ?: $process->getOutput())));
+        }
+    }
+
+    private function readMatchingNote(string $commitSha, string $notesRef, ?MetricSection $requiredSection): ?QualitySnapshot
+    {
+        $note = $this->readNote($commitSha, $notesRef);
+        if ($note === null) {
+            return null;
+        }
+
+        if ($requiredSection !== null && !$note->hasSection($requiredSection)) {
+            return null;
+        }
+
+        return $note;
+    }
+
+    /**
+     * @return array<string, string> Map of commit SHA => note blob SHA
+     */
+    private function listNoteBlobs(string $notesRef): array
+    {
+        $process = $this->createProcess([
+            'git',
+            'notes',
+            sprintf('--ref=%s', $notesRef),
+            'list',
+        ]);
+        $process->run();
+
+        if (!$process->isSuccessful()) {
+            return [];
+        }
+
+        $blobs = [];
+        $lines = explode("\n", trim($process->getOutput(), "\r\n"));
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            $parts = explode(' ', $trimmed, 2);
+            if (count($parts) === 2) {
+                $blobs[$parts[1]] = $parts[0];
+            }
+        }
+
+        return $blobs;
     }
 
     private function normalizeNotesRef(string $notesRef): string

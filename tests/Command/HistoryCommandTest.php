@@ -9,6 +9,7 @@ use Sebb\QualityNotes\Command\HistoryCommand;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
@@ -44,8 +45,9 @@ final class HistoryCommandTest extends TestCase
         $this->commitFile('step2.txt', 'Unchanged coverage commit', $storage, new CoverageSummary(new ItemMetrics(100, 80)));
         // Commit 3: 75% (negative delta)
         $this->commitFile('step3.txt', 'Dropped coverage commit', $storage, new CoverageSummary(new ItemMetrics(100, 75)));
-        // Commit 4: no note (N/A)
-        $this->commitFile('step4.txt', 'Docs commit without note', $storage, null);
+        // Commit 4: note without a coverage section (renders N/A and is skipped in delta walk-back)
+        $this->commitFile('step4.txt', 'Docs commit without coverage section', $storage, null);
+        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"future_metric":{"score":99}}', 'HEAD']);
         // Commit 5: 85% (positive delta vs commit 3)
         $this->commitFile('step5.txt', 'Improved coverage commit', $storage, new CoverageSummary(new ItemMetrics(100, 85)));
 
@@ -62,7 +64,7 @@ final class HistoryCommandTest extends TestCase
         self::assertStringContainsString('Improved coverage commit', $display);
         self::assertStringContainsString('85.00%', $display);
         self::assertStringContainsString('+10.00%', $display);
-        self::assertStringContainsString('Docs commit without note', $display);
+        self::assertStringContainsString('Docs commit without coverage section', $display);
         self::assertStringContainsString('N/A', $display);
         self::assertStringContainsString('Dropped coverage commit', $display);
         self::assertStringContainsString('-5.00%', $display);
@@ -71,7 +73,7 @@ final class HistoryCommandTest extends TestCase
         self::assertStringContainsString('First commit', $display);
 
         $this->assertRowMatches($display, 'Improved coverage commit', '85.00%', '+10.00%');
-        $this->assertRowMatches($display, 'Docs commit without note', 'N/A', '-');
+        $this->assertRowMatches($display, 'Docs commit without coverage section', 'N/A', '-');
         $this->assertRowMatches($display, 'Dropped coverage commit', '75.00%', '-5.00%');
         $this->assertRowMatches($display, 'Unchanged coverage commit', '80.00%', '0.00%');
         $this->assertRowMatches($display, 'First commit', '80.00%', '-');
@@ -364,7 +366,7 @@ final class HistoryCommandTest extends TestCase
         $this->runGit(['commit', '-m', $message], $date);
 
         if ($summary !== null) {
-            $storage->recordNote($summary);
+            $storage->recordNote(new QualitySnapshot(coverage: $summary));
         }
     }
 

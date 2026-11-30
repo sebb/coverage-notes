@@ -9,6 +9,8 @@ use RuntimeException;
 use Sebb\QualityNotes\Coverage\CloverParser;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\HistoryEntry;
+use Sebb\QualityNotes\Snapshot\MetricSection;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -40,7 +42,7 @@ final readonly class BackfillCommand
         #[Option(description: 'Shell command to generate the Clover XML file in the worktree', shortcut: 'c')]
         string $command = 'XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=coverage.xml',
         #[Option(description: 'Relative path to the Clover XML file generated inside the worktree')]
-        string $cloverFile = 'coverage.xml',
+        string $clover = 'coverage.xml',
         #[Option(description: 'Recompute and overwrite commits that already have a quality note', shortcut: 'f')]
         bool $force = false,
         #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
@@ -82,7 +84,7 @@ final readonly class BackfillCommand
 
         $targets = array_reverse(array_values(array_filter(
             $entries,
-            static fn (HistoryEntry $entry): bool => $force || $entry->summary === null,
+            static fn (HistoryEntry $entry): bool => $force || !($entry->snapshot?->hasSection(MetricSection::Coverage) ?? false),
         )));
 
         $recordedCount = 0;
@@ -103,19 +105,19 @@ final readonly class BackfillCommand
                     $process = Process::fromShellCommandline($command, $worktreeDir, null, null, null);
                     $process->run();
 
-                    $cloverPath = $worktreeDir . '/' . ltrim($cloverFile, '/');
+                    $cloverPath = $worktreeDir . '/' . ltrim($clover, '/');
                     if (!$process->isSuccessful() || !is_file($cloverPath)) {
                         $output->writeln(sprintf(
                             '<comment>Skipping %s (%s): test command failed or "%s" was not generated.</comment>',
                             $entry->shortSha,
                             $entry->subject,
-                            $cloverFile,
+                            $clover,
                         ));
                         continue;
                     }
 
                     $summary = $this->parser->parseFile($cloverPath, $worktreeDir);
-                    $storage->recordNote($summary, $entry->commitSha, $ref);
+                    $storage->recordNote(new QualitySnapshot(coverage: $summary), $entry->commitSha, $ref);
                     ++$recordedCount;
 
                     $output->writeln(sprintf(

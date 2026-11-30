@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
+use RuntimeException;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\HistoryEntry;
+use Sebb\QualityNotes\Snapshot\MetricSection;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -54,8 +56,8 @@ final readonly class HistoryCommand
         $storage = $this->storage ?? new GitNotesStorage();
 
         try {
-            if ($fetch) {
-                $storage->fetchNotes($ref, $remote);
+            if ($fetch && !$storage->fetchNotes($ref, $remote)) {
+                throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".', $remote));
             }
 
             $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref);
@@ -84,7 +86,7 @@ final readonly class HistoryCommand
         $externalBaselineCache = [];
 
         foreach ($entries as $entry) {
-            $summary = $entry->summary;
+            $summary = $entry->snapshot?->coverage;
 
             if ($summary === null) {
                 $table->addRow([
@@ -104,8 +106,8 @@ final readonly class HistoryCommand
             $cursor = $entry->firstParentSha;
             while ($cursor !== null && isset($entriesBySha[$cursor])) {
                 $candidate = $entriesBySha[$cursor];
-                if ($candidate->summary !== null) {
-                    $previousSummary = $candidate->summary;
+                if ($candidate->snapshot?->coverage !== null) {
+                    $previousSummary = $candidate->snapshot->coverage;
                     break;
                 }
 
@@ -120,7 +122,8 @@ final readonly class HistoryCommand
                         $ref,
                         GitNotesStorage::DEFAULT_MAX_WALK_BACK,
                         firstParentOnly: true,
-                    )?->summary;
+                        requiredSection: MetricSection::Coverage,
+                    )?->snapshot->coverage;
                 }
 
                 $previousSummary = $externalBaselineCache[$cursor];
