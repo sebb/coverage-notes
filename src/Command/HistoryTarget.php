@@ -10,7 +10,7 @@ final readonly class HistoryTarget
 {
     public const int DEFAULT_LIMIT = 10;
 
-    public function __construct(
+    private function __construct(
         public string $revisionRange,
         public ?int $limit,
     ) {

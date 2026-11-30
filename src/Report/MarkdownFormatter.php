@@ -28,16 +28,11 @@ final readonly class MarkdownFormatter
     private function formatCoverageOnly(CoverageDiff $diff): string
     {
         $project = $diff->current->project;
-        $crapSuffix = '';
-        if ($project->maxCrap !== null) {
-            $crapDelta = $diff->projectMaxCrapDelta !== null && $diff->projectMaxCrapDelta !== 0.0
-                ? sprintf(' (%s%.2f)', $diff->projectMaxCrapDelta > 0.0 ? '+' : '', $diff->projectMaxCrapDelta)
-                : '';
-            $hotspotsSuffix = ($project->crapHotspots ?? 0) > 0
-                ? sprintf(', %d > 30', $project->crapHotspots)
-                : '';
-            $crapSuffix = sprintf(' · Max CRAP %.2f%s%s', $project->maxCrap, $crapDelta, $hotspotsSuffix);
-        }
+        $crapSuffix = $this->formatCrapInlineSuffix(
+            $project->maxCrap,
+            $diff->projectMaxCrapDelta,
+            $project->crapHotspots,
+        );
 
         if ($diff->baseline === null) {
             return implode("\n", [
@@ -53,8 +48,7 @@ final readonly class MarkdownFormatter
         }
 
         $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
-        $commitsBehind = $diff->commitsBehindTarget;
-        $behindSuffix = $commitsBehind > 0 ? sprintf(' *(%d commit%s behind target)*', $commitsBehind, $commitsBehind === 1 ? '' : 's') : '';
+        $behindSuffix = $this->formatBehindSuffix($diff->commitsBehindTarget);
         $delta = $diff->projectPercentageDelta ?? 0.0;
         $baselinePercentage = $diff->baseline->project->percentage;
 
@@ -78,16 +72,9 @@ final readonly class MarkdownFormatter
             ),
         ];
 
-        if ($diff->changedItems === []) {
-            return implode("\n", $lines) . "\n";
-        }
-
-        $lines[] = '';
-        $lines[] = '| Class / File | Coverage | Change | Statements |';
-        $lines[] = '| :--- | ---: | :--- | ---: |';
-
-        foreach ($this->sortCoverageItems($diff->changedItems) as $itemDiff) {
-            $lines[] = $this->formatCoverageItemRow($itemDiff);
+        if ($diff->changedItems !== []) {
+            $lines[] = '';
+            $lines = $this->appendCoverageItemTable($lines, $diff->changedItems);
         }
 
         return implode("\n", $lines) . "\n";
@@ -104,6 +91,21 @@ final readonly class MarkdownFormatter
             '| :--- | ---: | ---: | :--- |',
         ];
 
+        $lines = $this->appendSummaryRows($lines, $diff);
+        $lines = $this->appendCoverageChanges($lines, $diff->coverage);
+        $lines = $this->appendComplexityChanges($lines, $diff->complexity);
+        $lines = $this->appendTypeChanges($lines, $diff->types);
+
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private function appendSummaryRows(array $lines, QualityDiff $diff): array
+    {
         if ($diff->coverage !== null) {
             $lines[] = $this->formatCoverageSummaryRow($diff->coverage);
 
@@ -121,43 +123,91 @@ final readonly class MarkdownFormatter
             $lines[] = $this->formatTypeSummaryRow($diff->types);
         }
 
-        if ($diff->coverage !== null && $diff->coverage->changedItems !== []) {
-            $lines[] = '';
-            $lines[] = '#### Coverage Changes';
-            $lines[] = '';
-            $lines[] = '| Class / File | Coverage | Change | Statements |';
-            $lines[] = '| :--- | ---: | :--- | ---: |';
+        return $lines;
+    }
 
-            foreach ($this->sortCoverageItems($diff->coverage->changedItems) as $itemDiff) {
-                $lines[] = $this->formatCoverageItemRow($itemDiff);
-            }
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private function appendCoverageChanges(array $lines, ?CoverageDiff $diff): array
+    {
+        if ($diff === null || $diff->changedItems === []) {
+            return $lines;
         }
 
-        if ($diff->complexity !== null && $diff->complexity->changedItems !== []) {
-            $lines[] = '';
-            $lines[] = '#### Complexity Changes';
-            $lines[] = '';
-            $lines[] = '| Class / File | Cognitive (Max/Total) | Cyclomatic (Max/Total) | Change |';
-            $lines[] = '| :--- | ---: | ---: | :--- |';
+        $lines[] = '';
+        $lines[] = '#### Coverage Changes';
+        $lines[] = '';
 
-            foreach ($this->sortComplexityItems($diff->complexity->changedItems) as $itemDiff) {
-                $lines[] = $this->formatComplexityItemRow($itemDiff);
-            }
+        return $this->appendCoverageItemTable($lines, $diff->changedItems);
+    }
+
+    /**
+     * @param list<string>            $lines
+     * @param array<string, ItemDiff> $changedItems
+     *
+     * @return list<string>
+     */
+    private function appendCoverageItemTable(array $lines, array $changedItems): array
+    {
+        $lines[] = '| Class / File | Coverage | Change | Statements |';
+        $lines[] = '| :--- | ---: | :--- | ---: |';
+
+        foreach ($this->sortCoverageItems($changedItems) as $itemDiff) {
+            $lines[] = $this->formatCoverageItemRow($itemDiff);
         }
 
-        if ($diff->types !== null && $diff->types->changedItems !== []) {
-            $lines[] = '';
-            $lines[] = '#### Type Coverage Changes';
-            $lines[] = '';
-            $lines[] = '| Class / File | Type Coverage | Change | Declarations |';
-            $lines[] = '| :--- | ---: | :--- | ---: |';
+        return $lines;
+    }
 
-            foreach ($this->sortTypeItems($diff->types->changedItems) as $itemDiff) {
-                $lines[] = $this->formatTypeItemRow($itemDiff);
-            }
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private function appendComplexityChanges(array $lines, ?ComplexityDiff $diff): array
+    {
+        if ($diff === null || $diff->changedItems === []) {
+            return $lines;
         }
 
-        return implode("\n", $lines) . "\n";
+        $lines[] = '';
+        $lines[] = '#### Complexity Changes';
+        $lines[] = '';
+        $lines[] = '| Class / File | Cognitive (Max/Total) | Cyclomatic (Max/Total) | Change |';
+        $lines[] = '| :--- | ---: | ---: | :--- |';
+
+        foreach ($this->sortComplexityItems($diff->changedItems) as $itemDiff) {
+            $lines[] = $this->formatComplexityItemRow($itemDiff);
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private function appendTypeChanges(array $lines, ?TypeCoverageDiff $diff): array
+    {
+        if ($diff === null || $diff->changedItems === []) {
+            return $lines;
+        }
+
+        $lines[] = '';
+        $lines[] = '#### Type Coverage Changes';
+        $lines[] = '';
+        $lines[] = '| Class / File | Type Coverage | Change | Declarations |';
+        $lines[] = '| :--- | ---: | :--- | ---: |';
+
+        foreach ($this->sortTypeItems($diff->changedItems) as $itemDiff) {
+            $lines[] = $this->formatTypeItemRow($itemDiff);
+        }
+
+        return $lines;
     }
 
     private function formatCoverageSummaryRow(CoverageDiff $diff): string
@@ -167,13 +217,7 @@ final readonly class MarkdownFormatter
 
         $baseStr = $base !== null ? sprintf('%.2f%%', $base->percentage) : '—';
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
-        $delta = $diff->projectPercentageDelta;
-        $changeStr = match (true) {
-            $delta === null => '🆕 No baseline',
-            $delta > 0.0 => sprintf('🟢 **+%.2f%%**', $delta),
-            $delta < 0.0 => sprintf('🔴 **%.2f%%**', $delta),
-            default => '⚪ Unchanged',
-        };
+        $changeStr = $this->formatPercentDeltaBadge($diff->projectPercentageDelta, missingBaselineText: '🆕 No baseline');
 
         return sprintf('| Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
@@ -203,44 +247,16 @@ final readonly class MarkdownFormatter
         $curr = $diff->current->project->cognitive;
         $base = $diff->baseline?->project->cognitive;
 
-        $baseHotspotCount = $base !== null ? ($base->hotspots ?? 0) : 0;
-        $currHotspotCount = $curr->hotspots ?? 0;
-
-        $baseHotspots = $baseHotspotCount > 0
-            ? sprintf(' (%d > %d)', $baseHotspotCount, ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD)
-            : '';
-        $currHotspots = $currHotspotCount > 0
-            ? sprintf(' (%d > %d)', $currHotspotCount, ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD)
-            : '';
+        $baseHotspots = $base !== null ? $this->formatCognitiveHotspotsSuffix($base->hotspots) : '';
+        $currHotspots = $this->formatCognitiveHotspotsSuffix($curr->hotspots);
 
         $baseStr = $base !== null ? sprintf('max %d · avg %.2f%s', $base->max, $base->avg, $baseHotspots) : '—';
         $currStr = sprintf('max %d · avg %.2f%s', $curr->max, $curr->avg, $currHotspots);
-
-        $maxDelta = $diff->cognitiveMaxDelta;
-        $avgDelta = $diff->cognitiveAvgDelta;
-        $hotspotsDelta = $diff->cognitiveHotspotsDelta ?? 0;
-
-        if ($maxDelta === null || $avgDelta === null) {
-            $changeStr = '🆕 No baseline';
-        } elseif ($maxDelta === 0 && $avgDelta === 0.0 && $hotspotsDelta === 0) {
-            $changeStr = '⚪ Unchanged';
-        } else {
-            $isBetter = $maxDelta < 0 || ($maxDelta === 0 && ($hotspotsDelta < 0 || ($hotspotsDelta === 0 && $avgDelta < 0.0)));
-            $isWorse = $maxDelta > 0 || ($maxDelta === 0 && ($hotspotsDelta > 0 || ($hotspotsDelta === 0 && $avgDelta > 0.0)));
-            $badge = $isBetter ? '🟢' : ($isWorse ? '🔴' : '⚪');
-
-            $parts = [];
-            if ($maxDelta !== 0) {
-                $parts[] = sprintf('max %s%d', $maxDelta > 0 ? '+' : '', $maxDelta);
-            }
-            if ($avgDelta !== 0.0) {
-                $parts[] = sprintf('avg %s%.2f', $avgDelta > 0.0 ? '+' : '', $avgDelta);
-            }
-            if ($hotspotsDelta !== 0) {
-                $parts[] = sprintf('hotspots %s%d', $hotspotsDelta > 0 ? '+' : '', $hotspotsDelta);
-            }
-            $changeStr = sprintf('%s **%s**', $badge, implode(' · ', $parts));
-        }
+        $changeStr = $this->formatComplexitySummaryChange(
+            $diff->cognitiveMaxDelta,
+            $diff->cognitiveAvgDelta,
+            $diff->cognitiveHotspotsDelta ?? 0,
+        );
 
         return sprintf('| Cognitive Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
@@ -252,27 +268,10 @@ final readonly class MarkdownFormatter
 
         $baseStr = $base !== null ? sprintf('max %d · avg %.2f', $base->max, $base->avg) : '—';
         $currStr = sprintf('max %d · avg %.2f', $curr->max, $curr->avg);
-
-        $maxDelta = $diff->cyclomaticMaxDelta;
-        $avgDelta = $diff->cyclomaticAvgDelta;
-
-        if ($maxDelta === null || $avgDelta === null) {
-            $changeStr = '🆕 No baseline';
-        } elseif ($maxDelta === 0 && $avgDelta === 0.0) {
-            $changeStr = '⚪ Unchanged';
-        } else {
-            $isBetter = $maxDelta < 0 || ($maxDelta === 0 && $avgDelta < 0.0);
-            $badge = $isBetter ? '🟢' : '🔴';
-
-            $parts = [];
-            if ($maxDelta !== 0) {
-                $parts[] = sprintf('max %s%d', $maxDelta > 0 ? '+' : '', $maxDelta);
-            }
-            if ($avgDelta !== 0.0) {
-                $parts[] = sprintf('avg %s%.2f', $avgDelta > 0.0 ? '+' : '', $avgDelta);
-            }
-            $changeStr = sprintf('%s **%s**', $badge, implode(' · ', $parts));
-        }
+        $changeStr = $this->formatComplexitySummaryChange(
+            $diff->cyclomaticMaxDelta,
+            $diff->cyclomaticAvgDelta,
+        );
 
         return sprintf('| Cyclomatic Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
@@ -284,15 +283,89 @@ final readonly class MarkdownFormatter
 
         $baseStr = $base !== null ? sprintf('%.2f%%', $base->percentage) : '—';
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
-        $delta = $diff->projectPercentageDelta;
-        $changeStr = match (true) {
-            $delta === null => '🆕 No baseline',
+        $changeStr = $this->formatPercentDeltaBadge($diff->projectPercentageDelta, missingBaselineText: '🆕 No baseline');
+
+        return sprintf('| Type Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+    }
+
+    private function formatCrapInlineSuffix(?float $maxCrap, ?float $delta, ?int $hotspots): string
+    {
+        if ($maxCrap === null) {
+            return '';
+        }
+
+        $crapDelta = $delta !== null && $delta !== 0.0
+            ? sprintf(' (%s)', $this->formatSignedFloat($delta))
+            : '';
+        $hotspotsSuffix = ($hotspots ?? 0) > 0
+            ? sprintf(', %d > 30', $hotspots)
+            : '';
+
+        return sprintf(' · Max CRAP %.2f%s%s', $maxCrap, $crapDelta, $hotspotsSuffix);
+    }
+
+    private function formatBehindSuffix(int $commitsBehind): string
+    {
+        if ($commitsBehind <= 0) {
+            return '';
+        }
+
+        return sprintf(' *(%d commit%s behind target)*', $commitsBehind, $commitsBehind === 1 ? '' : 's');
+    }
+
+    private function formatCognitiveHotspotsSuffix(?int $hotspots): string
+    {
+        if (($hotspots ?? 0) <= 0) {
+            return '';
+        }
+
+        return sprintf(' (%d > %d)', $hotspots, ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD);
+    }
+
+    private function formatComplexitySummaryChange(?int $maxDelta, ?float $avgDelta, int $hotspotsDelta = 0): string
+    {
+        if ($maxDelta === null || $avgDelta === null) {
+            return '🆕 No baseline';
+        }
+
+        if ($maxDelta === 0 && $avgDelta === 0.0 && $hotspotsDelta === 0) {
+            return '⚪ Unchanged';
+        }
+
+        $badge = ([$maxDelta, $hotspotsDelta, $avgDelta] <=> [0, 0, 0.0]) < 0 ? '🟢' : '🔴';
+        $parts = [];
+
+        if ($maxDelta !== 0) {
+            $parts[] = 'max ' . $this->formatSignedInt($maxDelta);
+        }
+        if ($avgDelta !== 0.0) {
+            $parts[] = 'avg ' . $this->formatSignedFloat($avgDelta);
+        }
+        if ($hotspotsDelta !== 0) {
+            $parts[] = 'hotspots ' . $this->formatSignedInt($hotspotsDelta);
+        }
+
+        return sprintf('%s **%s**', $badge, implode(' · ', $parts));
+    }
+
+    private function formatPercentDeltaBadge(?float $delta, string $missingBaselineText): string
+    {
+        return match (true) {
+            $delta === null => $missingBaselineText,
             $delta > 0.0 => sprintf('🟢 **+%.2f%%**', $delta),
             $delta < 0.0 => sprintf('🔴 **%.2f%%**', $delta),
             default => '⚪ Unchanged',
         };
+    }
 
-        return sprintf('| Type Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+    private function formatSignedInt(int $delta): string
+    {
+        return sprintf('%s%d', $delta > 0 ? '+' : '', $delta);
+    }
+
+    private function formatSignedFloat(float $delta): string
+    {
+        return sprintf('%s%.2f', $delta > 0.0 ? '+' : '', $delta);
     }
 
     /**
@@ -349,11 +422,7 @@ final readonly class MarkdownFormatter
         $coverageStr = $current !== null ? sprintf('%.2f%%', $current->percentage) : '—';
         $changeStr = $itemDiff->type === ItemChangeType::Added
             ? '🆕 New'
-            : match (true) {
-                $itemDiff->percentageDelta > 0.0 => sprintf('🟢 **+%.2f%%**', $itemDiff->percentageDelta),
-                $itemDiff->percentageDelta < 0.0 => sprintf('🔴 **%.2f%%**', $itemDiff->percentageDelta),
-                default => '⚪ Unchanged',
-            };
+            : $this->formatPercentDeltaBadge($itemDiff->percentageDelta, missingBaselineText: '⚪ Unchanged');
 
         if (
             $itemDiff->type === ItemChangeType::Modified
@@ -429,33 +498,37 @@ final readonly class MarkdownFormatter
         $curr = $itemDiff->current;
         $cogStr = $curr !== null ? sprintf('%d / %d', $curr->cognitive->max, $curr->cognitive->total) : '—';
         $cycStr = $curr !== null ? sprintf('%d / %d', $curr->cyclomatic->max, $curr->cyclomatic->total) : '—';
+        $changeStr = $itemDiff->type === ItemChangeType::Added
+            ? '🆕 New'
+            : $this->formatComplexityItemChange($itemDiff);
 
-        if ($itemDiff->type === ItemChangeType::Added) {
-            return sprintf('| `%s` | %s | %s | 🆕 New |', $escapedName, $cogStr, $cycStr);
-        }
+        return sprintf('| `%s` | %s | %s | %s |', $escapedName, $cogStr, $cycStr, $changeStr);
+    }
 
+    private function formatComplexityItemChange(ComplexityItemDiff $itemDiff): string
+    {
         $cogMaxDelta = $itemDiff->cognitiveMaxDelta;
         $cycMaxDelta = $itemDiff->cyclomaticMaxDelta;
         $cogTotalDelta = $itemDiff->cognitiveTotalDelta;
 
         if ($cogMaxDelta === 0 && $cycMaxDelta === 0 && $cogTotalDelta === 0) {
-            $changeStr = '⚪ Unchanged';
-        } else {
-            $isWorse = $cogMaxDelta > 0 || ($cogMaxDelta === 0 && ($cycMaxDelta > 0 || $cogTotalDelta > 0));
-            $badge = $isWorse ? '🔴' : '🟢';
-            $parts = [];
-            if ($cogMaxDelta !== 0) {
-                $parts[] = sprintf('cog max %s%d', $cogMaxDelta > 0 ? '+' : '', $cogMaxDelta);
-            } elseif ($cogTotalDelta !== 0) {
-                $parts[] = sprintf('cog total %s%d', $cogTotalDelta > 0 ? '+' : '', $cogTotalDelta);
-            }
-            if ($cycMaxDelta !== 0) {
-                $parts[] = sprintf('cyc max %s%d', $cycMaxDelta > 0 ? '+' : '', $cycMaxDelta);
-            }
-            $changeStr = sprintf('%s **%s**', $badge, implode(' · ', $parts));
+            return '⚪ Unchanged';
         }
 
-        return sprintf('| `%s` | %s | %s | %s |', $escapedName, $cogStr, $cycStr, $changeStr);
+        $isWorse = $cogMaxDelta > 0 || ($cogMaxDelta === 0 && ($cycMaxDelta > 0 || $cogTotalDelta > 0));
+        $badge = $isWorse ? '🔴' : '🟢';
+
+        $parts = [];
+        if ($cogMaxDelta !== 0) {
+            $parts[] = 'cog max ' . $this->formatSignedInt($cogMaxDelta);
+        } elseif ($cogTotalDelta !== 0) {
+            $parts[] = 'cog total ' . $this->formatSignedInt($cogTotalDelta);
+        }
+        if ($cycMaxDelta !== 0) {
+            $parts[] = 'cyc max ' . $this->formatSignedInt($cycMaxDelta);
+        }
+
+        return sprintf('%s **%s**', $badge, implode(' · ', $parts));
     }
 
     /**
@@ -507,11 +580,7 @@ final readonly class MarkdownFormatter
         $pctStr = $curr !== null ? sprintf('%.2f%%', $curr->percentage) : '—';
         $changeStr = $itemDiff->type === ItemChangeType::Added
             ? '🆕 New'
-            : match (true) {
-                $itemDiff->percentageDelta > 0.0 => sprintf('🟢 **+%.2f%%**', $itemDiff->percentageDelta),
-                $itemDiff->percentageDelta < 0.0 => sprintf('🔴 **%.2f%%**', $itemDiff->percentageDelta),
-                default => '⚪ Unchanged',
-            };
+            : $this->formatPercentDeltaBadge($itemDiff->percentageDelta, missingBaselineText: '⚪ Unchanged');
 
         if (
             $itemDiff->type === ItemChangeType::Modified
@@ -535,6 +604,30 @@ final readonly class MarkdownFormatter
 
     private function formatBaselineHeaderLine(QualityDiff $diff): string
     {
+        $groups = $this->groupSectionBaselines($diff);
+        if ($groups === []) {
+            return '*No baseline quality note found*';
+        }
+
+        if (count($groups) === 1) {
+            $onlyGroup = reset($groups);
+
+            return 'Compared against ' . $onlyGroup['formatted'];
+        }
+
+        $parts = array_map(
+            static fn (array $group): string => sprintf('%s: %s', implode(', ', $group['labels']), $group['formatted']),
+            $groups,
+        );
+
+        return 'Compared against ' . implode(' · ', $parts);
+    }
+
+    /**
+     * @return array<string, array{formatted: string, labels: list<string>}>
+     */
+    private function groupSectionBaselines(QualityDiff $diff): array
+    {
         /** @var array<string, ?object{baselineCommit: ?string, commitsBehindTarget: int}> $sections */
         $sections = [
             'Coverage' => $diff->coverage,
@@ -551,12 +644,8 @@ final readonly class MarkdownFormatter
 
             $key = $section->baselineCommit . ':' . $section->commitsBehindTarget;
             if (!isset($groups[$key])) {
-                $shortCommit = substr($section->baselineCommit, 0, 7);
-                $behindSuffix = $section->commitsBehindTarget > 0
-                    ? sprintf(' *(%d commit%s behind target)*', $section->commitsBehindTarget, $section->commitsBehindTarget === 1 ? '' : 's')
-                    : '';
                 $groups[$key] = [
-                    'formatted' => sprintf('`%s`%s', $shortCommit, $behindSuffix),
+                    'formatted' => sprintf('`%s`%s', substr($section->baselineCommit, 0, 7), $this->formatBehindSuffix($section->commitsBehindTarget)),
                     'labels' => [],
                 ];
             }
@@ -564,21 +653,6 @@ final readonly class MarkdownFormatter
             $groups[$key]['labels'][] = $label;
         }
 
-        if ($groups === []) {
-            return '*No baseline quality note found*';
-        }
-
-        if (count($groups) === 1) {
-            $onlyGroup = reset($groups);
-
-            return 'Compared against ' . $onlyGroup['formatted'];
-        }
-
-        $parts = [];
-        foreach ($groups as $group) {
-            $parts[] = sprintf('%s: %s', implode(', ', $group['labels']), $group['formatted']);
-        }
-
-        return 'Compared against ' . implode(' · ', $parts);
+        return $groups;
     }
 }

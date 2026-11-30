@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Git;
 
+use InvalidArgumentException;
+use JsonException;
 use RuntimeException;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Symfony\Component\Process\Process;
-use Throwable;
+use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerExceptionInterface;
 
 final readonly class GitNotesStorage
 {
@@ -22,7 +24,7 @@ final readonly class GitNotesStorage
     ) {
     }
 
-    public function fetchNotes(string $notesRef = self::DEFAULT_NOTES_REF, string $remote = 'origin'): bool
+    public function fetchNotes(string $notesRef = self::DEFAULT_NOTES_REF, string $remote = 'origin'): void
     {
         $normalizedRef = $this->normalizeNotesRef($notesRef);
         $remoteTrackingRef = sprintf('refs/notes/origin-%s', ltrim($notesRef, '/'));
@@ -36,9 +38,33 @@ final readonly class GitNotesStorage
         $fetchProcess->run();
 
         if (!$fetchProcess->isSuccessful()) {
-            return str_contains($fetchProcess->getErrorOutput(), "couldn't find remote ref");
+            if (str_contains($fetchProcess->getErrorOutput(), "couldn't find remote ref")) {
+                return;
+            }
+
+            $this->throwSyncFailure($remote, $fetchProcess);
         }
 
+        $this->mergeRemoteNotes($notesRef, $remoteTrackingRef);
+
+        $mergeProcess = $this->createProcess([
+            'git',
+            'notes',
+            sprintf('--ref=%s', $notesRef),
+            'merge',
+            '-s',
+            'ours',
+            $remoteTrackingRef,
+        ]);
+        $mergeProcess->run();
+
+        if (!$mergeProcess->isSuccessful()) {
+            $this->throwSyncFailure($remote, $mergeProcess);
+        }
+    }
+
+    private function mergeRemoteNotes(string $notesRef, string $remoteTrackingRef): void
+    {
         $localBlobs = $this->listNoteBlobs($notesRef);
         $remoteBlobs = $this->listNoteBlobs($remoteTrackingRef);
 
@@ -60,19 +86,14 @@ final readonly class GitNotesStorage
                 $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
             }
         }
+    }
 
-        $mergeProcess = $this->createProcess([
-            'git',
-            'notes',
-            sprintf('--ref=%s', $notesRef),
-            'merge',
-            '-s',
-            'ours',
-            $remoteTrackingRef,
-        ]);
-        $mergeProcess->run();
+    private function throwSyncFailure(string $remote, Process $process): never
+    {
+        $errorOutput = trim($process->getErrorOutput() ?: $process->getOutput());
+        $suffix = $errorOutput !== '' ? ' ' . $errorOutput : '';
 
-        return $mergeProcess->isSuccessful();
+        throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".%s', $remote, $suffix));
     }
 
     public function recordNote(
@@ -103,9 +124,7 @@ final readonly class GitNotesStorage
         $attempts = max(1, $maxAttempts);
 
         for ($attempt = 1; $attempt <= $attempts; ++$attempt) {
-            if (!$this->fetchNotes($notesRef, $remote)) {
-                throw new RuntimeException(sprintf('Failed to push git notes ref "%s" to "%s": failed to synchronize remote notes before pushing.', $normalizedRef, $remote));
-            }
+            $this->fetchNotes($notesRef, $remote);
 
             $pushProcess = $this->createProcess([
                 'git',
@@ -155,7 +174,7 @@ final readonly class GitNotesStorage
             $snapshot = $this->serializer->deserializeSnapshot($output);
 
             return $snapshot->isEmpty() ? null : $snapshot;
-        } catch (Throwable) {
+        } catch (JsonException|InvalidArgumentException|SerializerExceptionInterface) {
             return null;
         }
     }

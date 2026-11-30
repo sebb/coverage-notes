@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Report;
 
 use Sebb\QualityNotes\Diff\ComplexityDiff;
+use Sebb\QualityNotes\Diff\ComplexityItemDiff;
 use Sebb\QualityNotes\Diff\CoverageDiff;
 use Sebb\QualityNotes\Diff\ItemChangeType;
+use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\TypeCoverageDiff;
+use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -42,13 +45,7 @@ final readonly class ConsoleFormatter
     private function renderCoverage(CoverageDiff $diff, OutputInterface $output): void
     {
         $project = $diff->current->project;
-        $crapSuffix = '';
-        if ($project->maxCrap !== null) {
-            $crapSuffix = sprintf(' | Max CRAP %.2f', $project->maxCrap);
-            if (($project->crapHotspots ?? 0) > 0) {
-                $crapSuffix .= sprintf(' (%d hotspots)', $project->crapHotspots);
-            }
-        }
+        $crapSuffix = $this->formatCoverageCrapSuffix($project->maxCrap, $project->crapHotspots);
 
         if ($diff->baseline === null) {
             $output->writeln(sprintf(
@@ -62,18 +59,12 @@ final readonly class ConsoleFormatter
             return;
         }
 
-        $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
-        $effectiveBehind = $diff->commitsBehindTarget;
-        $behindNote = $effectiveBehind > 0 ? sprintf(' (%d commit%s behind target)', $effectiveBehind, $effectiveBehind === 1 ? '' : 's') : '';
-        $deltaFormatted = $this->formatColoredPercentDelta($diff->projectPercentageDelta ?? 0.0);
-
         $output->writeln(sprintf(
-            '<info>Overall Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs <comment>%s</comment>%s | %d/%d statements%s)',
+            '<info>Overall Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs %s | %d/%d statements%s)',
             $diff->baseline->project->percentage,
             $project->percentage,
-            $deltaFormatted,
-            $shortCommit,
-            $behindNote,
+            $this->formatColoredPercentDelta($diff->projectPercentageDelta ?? 0.0),
+            $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
             $project->covered,
             $project->statements,
             $crapSuffix,
@@ -85,36 +76,29 @@ final readonly class ConsoleFormatter
             return;
         }
 
+        $this->renderCoverageTable($diff->changedItems, $output);
+    }
+
+    /**
+     * @param array<string, ItemDiff> $changedItems
+     */
+    private function renderCoverageTable(array $changedItems, OutputInterface $output): void
+    {
         $output->writeln('');
         $table = new Table($output);
         $table->setHeaders(['Status', 'Class / File', 'Baseline', 'Current', 'Delta', 'Statements']);
 
-        foreach ($diff->changedItems as $itemDiff) {
-            $statusLabel = match ($itemDiff->type) {
-                ItemChangeType::Added => '<fg=green>NEW</>',
-                ItemChangeType::Removed => '<fg=yellow>REMOVED</>',
-                ItemChangeType::Modified => $itemDiff->percentageDelta >= 0.0
-                    ? '<fg=green>CHANGED</>'
-                    : '<fg=red>CHANGED</>',
-            };
-
-            $baseStr = $itemDiff->baseline !== null ? sprintf('%.2f%%', $itemDiff->baseline->percentage) : 'N/A';
-            $currStr = $itemDiff->current !== null ? sprintf('%.2f%%', $itemDiff->current->percentage) : 'N/A';
-            $deltaStr = match ($itemDiff->type) {
-                ItemChangeType::Added => '<fg=green>new</>',
-                ItemChangeType::Removed => '<fg=yellow>removed</>',
-                ItemChangeType::Modified => $this->formatColoredPercentDelta($itemDiff->percentageDelta),
-            };
+        foreach ($changedItems as $itemDiff) {
             $stmtsStr = $itemDiff->current !== null
                 ? sprintf('%d/%d', $itemDiff->current->covered, $itemDiff->current->statements)
                 : sprintf('was %d/%d', $itemDiff->baseline->covered ?? 0, $itemDiff->baseline->statements ?? 0);
 
             $table->addRow([
-                $statusLabel,
+                $this->formatChangeStatus($itemDiff->type, $itemDiff->percentageDelta < 0.0),
                 $itemDiff->name,
-                $baseStr,
-                $currStr,
-                $deltaStr,
+                $itemDiff->baseline !== null ? sprintf('%.2f%%', $itemDiff->baseline->percentage) : 'N/A',
+                $itemDiff->current !== null ? sprintf('%.2f%%', $itemDiff->current->percentage) : 'N/A',
+                $this->formatItemPercentDelta($itemDiff->type, $itemDiff->percentageDelta),
                 $stmtsStr,
             ]);
         }
@@ -139,17 +123,12 @@ final readonly class ConsoleFormatter
             return;
         }
 
-        $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
-        $effectiveBehind = $diff->commitsBehindTarget;
-        $behindNote = $effectiveBehind > 0 ? sprintf(' (%d commit%s behind target)', $effectiveBehind, $effectiveBehind === 1 ? '' : 's') : '';
-
         $output->writeln(sprintf(
-            '<info>Cognitive Complexity:</info> max %d ➔ <options=bold>%d</> (%s vs <comment>%s</comment>%s | avg %.2f, %d hotspots)',
+            '<info>Cognitive Complexity:</info> max %d ➔ <options=bold>%d</> (%s vs %s | avg %.2f, %d hotspots)',
             $diff->baseline->project->cognitive->max,
             $project->cognitive->max,
             $this->formatColoredIntDelta($diff->cognitiveMaxDelta ?? 0, lowerIsBetter: true),
-            $shortCommit,
-            $behindNote,
+            $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
             $project->cognitive->avg,
             $project->cognitive->hotspots ?? 0,
         ));
@@ -169,19 +148,19 @@ final readonly class ConsoleFormatter
             return;
         }
 
+        $this->renderComplexityTable($diff->changedItems, $output);
+    }
+
+    /**
+     * @param array<string, ComplexityItemDiff> $changedItems
+     */
+    private function renderComplexityTable(array $changedItems, OutputInterface $output): void
+    {
         $output->writeln('');
         $table = new Table($output);
         $table->setHeaders(['Status', 'Class / File', 'Cognitive (Max/Tot)', 'Cyclomatic (Max/Tot)', 'Max Δ']);
 
-        foreach ($diff->changedItems as $itemDiff) {
-            $statusLabel = match ($itemDiff->type) {
-                ItemChangeType::Added => '<fg=green>NEW</>',
-                ItemChangeType::Removed => '<fg=yellow>REMOVED</>',
-                ItemChangeType::Modified => $itemDiff->cognitiveMaxDelta > 0 || $itemDiff->cyclomaticMaxDelta > 0
-                    ? '<fg=red>CHANGED</>'
-                    : '<fg=green>CHANGED</>',
-            };
-
+        foreach ($changedItems as $itemDiff) {
             $cogStr = $itemDiff->current !== null
                 ? sprintf('%d/%d', $itemDiff->current->cognitive->max, $itemDiff->current->cognitive->total)
                 : sprintf('was %d/%d', $itemDiff->baseline->cognitive->max ?? 0, $itemDiff->baseline->cognitive->total ?? 0);
@@ -195,7 +174,7 @@ final readonly class ConsoleFormatter
             };
 
             $table->addRow([
-                $statusLabel,
+                $this->formatChangeStatus($itemDiff->type, $itemDiff->cognitiveMaxDelta > 0 || $itemDiff->cyclomaticMaxDelta > 0),
                 $itemDiff->name,
                 $cogStr,
                 $cycStr,
@@ -221,17 +200,12 @@ final readonly class ConsoleFormatter
             return;
         }
 
-        $shortCommit = $diff->baselineCommit !== null ? substr($diff->baselineCommit, 0, 7) : 'unknown';
-        $effectiveBehind = $diff->commitsBehindTarget;
-        $behindNote = $effectiveBehind > 0 ? sprintf(' (%d commit%s behind target)', $effectiveBehind, $effectiveBehind === 1 ? '' : 's') : '';
-
         $output->writeln(sprintf(
-            '<info>Type Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs <comment>%s</comment>%s | %d/%d declarations)',
+            '<info>Type Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs %s | %d/%d declarations)',
             $diff->baseline->project->percentage,
             $project->percentage,
             $this->formatColoredPercentDelta($diff->projectPercentageDelta ?? 0.0),
-            $shortCommit,
-            $behindNote,
+            $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
             $project->typed,
             $project->total,
         ));
@@ -242,41 +216,73 @@ final readonly class ConsoleFormatter
             return;
         }
 
+        $this->renderTypesTable($diff->changedItems, $output);
+    }
+
+    /**
+     * @param array<string, TypeCoverageItemDiff> $changedItems
+     */
+    private function renderTypesTable(array $changedItems, OutputInterface $output): void
+    {
         $output->writeln('');
         $table = new Table($output);
         $table->setHeaders(['Status', 'Class / File', 'Baseline', 'Current', 'Delta', 'Declarations']);
 
-        foreach ($diff->changedItems as $itemDiff) {
-            $statusLabel = match ($itemDiff->type) {
-                ItemChangeType::Added => '<fg=green>NEW</>',
-                ItemChangeType::Removed => '<fg=yellow>REMOVED</>',
-                ItemChangeType::Modified => $itemDiff->percentageDelta >= 0.0
-                    ? '<fg=green>CHANGED</>'
-                    : '<fg=red>CHANGED</>',
-            };
-
-            $baseStr = $itemDiff->baseline !== null ? sprintf('%.2f%%', $itemDiff->baseline->percentage) : 'N/A';
-            $currStr = $itemDiff->current !== null ? sprintf('%.2f%%', $itemDiff->current->percentage) : 'N/A';
-            $deltaStr = match ($itemDiff->type) {
-                ItemChangeType::Added => '<fg=green>new</>',
-                ItemChangeType::Removed => '<fg=yellow>removed</>',
-                ItemChangeType::Modified => $this->formatColoredPercentDelta($itemDiff->percentageDelta),
-            };
+        foreach ($changedItems as $itemDiff) {
             $declStr = $itemDiff->current !== null
                 ? sprintf('%d/%d', $itemDiff->current->typed, $itemDiff->current->total)
                 : sprintf('was %d/%d', $itemDiff->baseline->typed ?? 0, $itemDiff->baseline->total ?? 0);
 
             $table->addRow([
-                $statusLabel,
+                $this->formatChangeStatus($itemDiff->type, $itemDiff->percentageDelta < 0.0),
                 $itemDiff->name,
-                $baseStr,
-                $currStr,
-                $deltaStr,
+                $itemDiff->baseline !== null ? sprintf('%.2f%%', $itemDiff->baseline->percentage) : 'N/A',
+                $itemDiff->current !== null ? sprintf('%.2f%%', $itemDiff->current->percentage) : 'N/A',
+                $this->formatItemPercentDelta($itemDiff->type, $itemDiff->percentageDelta),
                 $declStr,
             ]);
         }
 
         $table->render();
+    }
+
+    private function formatCoverageCrapSuffix(?float $maxCrap, ?int $hotspots): string
+    {
+        if ($maxCrap === null) {
+            return '';
+        }
+
+        $hotspotsSuffix = ($hotspots ?? 0) > 0 ? sprintf(' (%d hotspots)', $hotspots) : '';
+
+        return sprintf(' | Max CRAP %.2f%s', $maxCrap, $hotspotsSuffix);
+    }
+
+    private function formatBaselineReference(?string $baselineCommit, int $commitsBehind): string
+    {
+        $shortCommit = $baselineCommit !== null ? substr($baselineCommit, 0, 7) : 'unknown';
+        $behindNote = $commitsBehind > 0
+            ? sprintf(' (%d commit%s behind target)', $commitsBehind, $commitsBehind === 1 ? '' : 's')
+            : '';
+
+        return sprintf('<comment>%s</comment>%s', $shortCommit, $behindNote);
+    }
+
+    private function formatChangeStatus(ItemChangeType $type, bool $isRegression): string
+    {
+        return match ($type) {
+            ItemChangeType::Added => '<fg=green>NEW</>',
+            ItemChangeType::Removed => '<fg=yellow>REMOVED</>',
+            ItemChangeType::Modified => $isRegression ? '<fg=red>CHANGED</>' : '<fg=green>CHANGED</>',
+        };
+    }
+
+    private function formatItemPercentDelta(ItemChangeType $type, float $delta): string
+    {
+        return match ($type) {
+            ItemChangeType::Added => '<fg=green>new</>',
+            ItemChangeType::Removed => '<fg=yellow>removed</>',
+            ItemChangeType::Modified => $this->formatColoredPercentDelta($delta),
+        };
     }
 
     private function formatColoredPercentDelta(float $delta): string

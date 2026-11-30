@@ -12,28 +12,22 @@ use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
+use Sebb\QualityNotes\Tests\Support\GitRepository;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
 
 final class BackfillCommandTest extends TestCase
 {
-    private string $tempRootDir;
-    private string $tempRemoteDir;
-    private string $tempRepoDir;
+    private GitRepository $git;
     private ?string $originalPath = null;
 
     protected function setUp(): void
     {
-        $this->tempRootDir = sys_get_temp_dir() . '/quality-notes-backfill-' . bin2hex(random_bytes(6));
-        $this->tempRemoteDir = $this->tempRootDir . '/remote.git';
-        $this->tempRepoDir = $this->tempRootDir . '/repo';
+        $this->git = GitRepository::create('quality-notes-backfill', withRemote: true);
         $this->originalPath = getenv('PATH') ?: '';
 
-        mkdir($this->tempRemoteDir, 0777, true);
-        mkdir($this->tempRepoDir, 0777, true);
-
-        $binDir = $this->tempRootDir . '/bin';
+        $binDir = $this->git->rootDir . '/bin';
         mkdir($binDir, 0777, true);
         file_put_contents(
             $binDir . '/composer',
@@ -53,22 +47,16 @@ final class BackfillCommandTest extends TestCase
         chmod($binDir . '/composer', 0755);
         putenv('PATH=' . $binDir . PATH_SEPARATOR . $this->originalPath);
 
-        $this->runGit(['init', '--bare'], $this->tempRemoteDir);
-        $this->runGit(['init', '-b', 'main']);
-        $this->runGit(['config', 'user.name', 'Test User']);
-        $this->runGit(['config', 'user.email', 'test@example.com']);
-        $this->runGit(['remote', 'add', 'origin', $this->tempRemoteDir]);
-
         // Create an untracked vendor directory and a nested subdirectory to test getRepositoryRoot()
-        mkdir($this->tempRepoDir . '/vendor', 0777, true);
-        mkdir($this->tempRepoDir . '/src/Sub', 0777, true);
+        mkdir($this->git->repoDir . '/vendor', 0777, true);
+        mkdir($this->git->repoDir . '/src/Sub', 0777, true);
         file_put_contents(
-            $this->tempRepoDir . '/vendor/autoload.php',
+            $this->git->repoDir . '/vendor/autoload.php',
             "<?php\n\nrequire_once __DIR__ . '/../src/Calculator.php';\n",
         );
-        file_put_contents($this->tempRepoDir . '/.gitignore', "/vendor/\n");
-        $this->runGit(['add', '.gitignore']);
-        $this->runGit(['commit', '-m', 'Add gitignore']);
+        file_put_contents($this->git->repoDir . '/.gitignore', "/vendor/\n");
+        $this->git->runGit(['add', '.gitignore']);
+        $this->git->runGit(['commit', '-m', 'Add gitignore']);
     }
 
     protected function tearDown(): void
@@ -77,34 +65,32 @@ final class BackfillCommandTest extends TestCase
             putenv('PATH=' . $this->originalPath);
         }
 
-        if (is_dir($this->tempRootDir)) {
-            (new Process(['rm', '-rf', $this->tempRootDir]))->run();
-        }
+        $this->git->cleanup();
     }
 
     public function testBackfillsFromSubdirectoryTracksClassChangesAndHandlesErrors(): void
     {
-        $subDir = $this->tempRepoDir . '/src/Sub';
+        $subDir = $this->git->repoDir . '/src/Sub';
         $subDirStorage = new GitNotesStorage($subDir);
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         // Commit 1: fails the test command without generating coverage.xml
-        file_put_contents($this->tempRepoDir . '/state.txt', 'fail');
-        $this->runGit(['add', 'state.txt']);
-        $this->runGit(['commit', '-m', 'Failing commit']);
-        $failingSha = $this->runGit(['rev-parse', 'HEAD']);
+        file_put_contents($this->git->repoDir . '/state.txt', 'fail');
+        $this->git->runGit(['add', 'state.txt']);
+        $this->git->runGit(['commit', '-m', 'Failing commit']);
+        $failingSha = $this->git->runGit(['rev-parse', 'HEAD']);
 
         // Commit 2: has composer.json without composer.lock and generates invalid XML
-        file_put_contents($this->tempRepoDir . '/state.txt', 'invalid-xml');
-        file_put_contents($this->tempRepoDir . '/composer.json', '{"autoload":{"files":["src/Calculator.php"]}}');
-        $this->runGit(['add', 'state.txt', 'composer.json']);
-        $this->runGit(['commit', '-m', 'Invalid XML commit']);
-        $invalidXmlSha = $this->runGit(['rev-parse', 'HEAD']);
+        file_put_contents($this->git->repoDir . '/state.txt', 'invalid-xml');
+        file_put_contents($this->git->repoDir . '/composer.json', '{"autoload":{"files":["src/Calculator.php"]}}');
+        $this->git->runGit(['add', 'state.txt', 'composer.json']);
+        $this->git->runGit(['commit', '-m', 'Invalid XML commit']);
+        $invalidXmlSha = $this->git->runGit(['rev-parse', 'HEAD']);
 
         // Commit 3: missing note, Calculator lives at legacy-src/Calculator.php (50% coverage: 10/20 statements)
-        file_put_contents($this->tempRepoDir . '/state.txt', 'run');
-        mkdir($this->tempRepoDir . '/legacy-src', 0777, true);
-        file_put_contents($this->tempRepoDir . '/legacy-src/Calculator.php', <<<'PHP'
+        file_put_contents($this->git->repoDir . '/state.txt', 'run');
+        mkdir($this->git->repoDir . '/legacy-src', 0777, true);
+        file_put_contents($this->git->repoDir . '/legacy-src/Calculator.php', <<<'PHP'
         <?php
 
         declare(strict_types=1);
@@ -119,15 +105,15 @@ final class BackfillCommandTest extends TestCase
             }
         }
         PHP);
-        file_put_contents($this->tempRepoDir . '/composer.json', '{"autoload":{"files":["legacy-src/Calculator.php"]}}');
-        file_put_contents($this->tempRepoDir . '/composer.lock', '{"content-hash":"commit-3"}');
-        $this->runGit(['add', 'state.txt', 'composer.json', 'composer.lock', 'legacy-src/Calculator.php']);
-        $this->runGit(['commit', '-m', 'Calculator at 50 percent']);
-        $calc50Sha = $this->runGit(['rev-parse', 'HEAD']);
+        file_put_contents($this->git->repoDir . '/composer.json', '{"autoload":{"files":["legacy-src/Calculator.php"]}}');
+        file_put_contents($this->git->repoDir . '/composer.lock', '{"content-hash":"commit-3"}');
+        $this->git->runGit(['add', 'state.txt', 'composer.json', 'composer.lock', 'legacy-src/Calculator.php']);
+        $this->git->runGit(['commit', '-m', 'Calculator at 50 percent']);
+        $calc50Sha = $this->git->runGit(['rev-parse', 'HEAD']);
 
         // Commit 4: moves Calculator to src/Calculator.php (100% coverage: 20/20) with a pre-existing 90% note
-        $this->runGit(['rm', 'legacy-src/Calculator.php']);
-        file_put_contents($this->tempRepoDir . '/src/Calculator.php', <<<'PHP'
+        $this->git->runGit(['rm', 'legacy-src/Calculator.php']);
+        file_put_contents($this->git->repoDir . '/src/Calculator.php', <<<'PHP'
         <?php
 
         declare(strict_types=1);
@@ -142,14 +128,14 @@ final class BackfillCommandTest extends TestCase
             }
         }
         PHP);
-        file_put_contents($this->tempRepoDir . '/composer.json', '{"autoload":{"files":["src/Calculator.php"]}}');
-        file_put_contents($this->tempRepoDir . '/composer.lock', '{"content-hash":"commit-4"}');
-        $this->runGit(['add', 'composer.json', 'composer.lock', 'src/Calculator.php']);
-        $this->runGit(['commit', '-m', 'Calculator at 100 percent']);
-        $calc100Sha = $this->runGit(['rev-parse', 'HEAD']);
+        file_put_contents($this->git->repoDir . '/composer.json', '{"autoload":{"files":["src/Calculator.php"]}}');
+        file_put_contents($this->git->repoDir . '/composer.lock', '{"content-hash":"commit-4"}');
+        $this->git->runGit(['add', 'composer.json', 'composer.lock', 'src/Calculator.php']);
+        $this->git->runGit(['commit', '-m', 'Calculator at 100 percent']);
+        $calc100Sha = $this->git->runGit(['rev-parse', 'HEAD']);
         $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(20, 18))), $calc100Sha);
 
-        $this->runGit(['push', '-u', 'origin', 'main']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
 
         $cmd = <<<'SH'
         STATE=$(cat state.txt)
@@ -216,17 +202,17 @@ final class BackfillCommandTest extends TestCase
         self::assertStringContainsString('Pushed refs/notes/quality to origin.', $tester->getDisplay());
 
         // Verify pushed notes exist in remote by deleting local ref and fetching from origin
-        $this->runGit(['update-ref', '-d', 'refs/notes/quality']);
-        $freshStorage = new GitNotesStorage($this->tempRepoDir);
+        $this->git->runGit(['update-ref', '-d', 'refs/notes/quality']);
+        $freshStorage = new GitNotesStorage($this->git->repoDir);
         self::assertNull($freshStorage->readNote($calc50Sha));
-        self::assertTrue($freshStorage->fetchNotes());
-        $fetchedNote = (new GitNotesStorage($this->tempRepoDir))->readNote($calc50Sha);
+        $freshStorage->fetchNotes();
+        $fetchedNote = (new GitNotesStorage($this->git->repoDir))->readNote($calc50Sha);
         self::assertNotNull($fetchedNote?->coverage);
         self::assertSame(50.0, $fetchedNote->coverage->project->percentage);
 
         // Corrupted/non-JSON note is treated as missing by readNote() and overwritten by backfill
-        $this->runGit(['notes', '--ref=quality', 'add', '-f', '-m', 'corrupted-json', $calc50Sha]);
-        self::assertNull((new GitNotesStorage($this->tempRepoDir))->readNote($calc50Sha));
+        $this->git->runGit(['notes', '--ref=quality', 'add', '-f', '-m', 'corrupted-json', $calc50Sha]);
+        self::assertNull((new GitNotesStorage($this->git->repoDir))->readNote($calc50Sha));
         $repairExit = $tester->execute([
             '--limit' => '2',
             '--branch' => 'main',
@@ -234,7 +220,7 @@ final class BackfillCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $repairExit);
-        $repairedNote = (new GitNotesStorage($this->tempRepoDir))->readNote($calc50Sha);
+        $repairedNote = (new GitNotesStorage($this->git->repoDir))->readNote($calc50Sha);
         self::assertNotNull($repairedNote?->coverage);
         self::assertSame(50.0, $repairedNote->coverage->project->percentage);
 
@@ -247,7 +233,7 @@ final class BackfillCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $forceExit);
-        $recomputedNote = (new GitNotesStorage($this->tempRepoDir))->readNote($calc100Sha);
+        $recomputedNote = (new GitNotesStorage($this->git->repoDir))->readNote($calc100Sha);
         self::assertNotNull($recomputedNote?->coverage);
         self::assertSame(100.0, $recomputedNote->coverage->project->percentage);
         self::assertSame(100.0, $recomputedNote->coverage->items['App\Service\Calculator']->percentage);
@@ -263,12 +249,12 @@ final class BackfillCommandTest extends TestCase
             '--remote' => 'nonexistent-remote',
         ]);
         self::assertSame(Command::FAILURE, $pushFailExit);
-        self::assertStringContainsString('Failed to push git notes ref', $tester->getDisplay());
+        self::assertStringContainsString('Failed to synchronize quality notes from remote "nonexistent-remote".', $tester->getDisplay());
     }
 
     public function testAbortsWhenFetchFailsAndHandlesInvalidBranchAndWorktreeErrors(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
         $tester = new CommandTester(new BackfillCommand(storage: $storage));
 
         // Fetch failure against nonexistent remote aborts before inspecting history
@@ -287,43 +273,43 @@ final class BackfillCommandTest extends TestCase
         self::assertStringContainsString('Failed to read git log', $tester->getDisplay());
 
         // Non-git directory falls back cleanly in getRepositoryRoot() and removeWorktree() cleans up orphan directories
-        $nonGitDir = $this->tempRootDir . '/non-git';
+        $nonGitDir = $this->git->rootDir . '/non-git';
         mkdir($nonGitDir, 0777, true);
         self::assertSame($nonGitDir, (new GitNotesStorage($nonGitDir))->getRepositoryRoot());
         $storage->removeWorktree($nonGitDir);
         self::assertDirectoryDoesNotExist($nonGitDir);
 
         // Full refs/notes/... prefix is handled cleanly by normalizeNotesRef(), and missing notes resolve to null
-        self::assertTrue($storage->fetchNotes('refs/notes/quality'));
+        $storage->fetchNotes('refs/notes/quality');
         self::assertNull($storage->resolveBaseline('HEAD', BaselineResolutionStrategy::MergeBase));
 
         // Adding a worktree for an invalid ref throws RuntimeException
         $this->expectException(RuntimeException::class);
-        $storage->addWorktree($this->tempRootDir . '/bad-worktree', 'nonexistent-commit');
+        $storage->addWorktree($this->git->rootDir . '/bad-worktree', 'nonexistent-commit');
     }
 
     public function testBackfillsCommitRangeWithoutDefaultLimitAndHandlesEmptyRangeAndConflicts(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
-        file_put_contents($this->tempRepoDir . '/range-file.txt', "base\n");
-        $this->runGit(['add', 'range-file.txt']);
-        $this->runGit(['commit', '-m', 'Base before range']);
-        $baseSha = $this->runGit(['rev-parse', 'HEAD']);
-        $this->runGit(['tag', 'v0.1.0']);
+        file_put_contents($this->git->repoDir . '/range-file.txt', "base\n");
+        $this->git->runGit(['add', 'range-file.txt']);
+        $this->git->runGit(['commit', '-m', 'Base before range']);
+        $baseSha = $this->git->runGit(['rev-parse', 'HEAD']);
+        $this->git->runGit(['tag', 'v0.1.0']);
 
         // 11th commit back from HEAD (beyond default 10-commit limit) without a coverage note
-        file_put_contents($this->tempRepoDir . '/range-file.txt', "commit-01\n");
-        $this->runGit(['add', 'range-file.txt']);
-        $this->runGit(['commit', '-m', 'Range commit 01 missing note']);
-        $missingSha = $this->runGit(['rev-parse', 'HEAD']);
+        file_put_contents($this->git->repoDir . '/range-file.txt', "commit-01\n");
+        $this->git->runGit(['add', 'range-file.txt']);
+        $this->git->runGit(['commit', '-m', 'Range commit 01 missing note']);
+        $missingSha = $this->git->runGit(['rev-parse', 'HEAD']);
 
         $annotatedShas = [];
         for ($i = 2; $i <= 11; ++$i) {
-            file_put_contents($this->tempRepoDir . '/range-file.txt', sprintf("commit-%02d\n", $i));
-            $this->runGit(['add', 'range-file.txt']);
-            $this->runGit(['commit', '-m', sprintf('Range commit %02d', $i)]);
-            $sha = $this->runGit(['rev-parse', 'HEAD']);
+            file_put_contents($this->git->repoDir . '/range-file.txt', sprintf("commit-%02d\n", $i));
+            $this->git->runGit(['add', 'range-file.txt']);
+            $this->git->runGit(['commit', '-m', sprintf('Range commit %02d', $i)]);
+            $sha = $this->git->runGit(['rev-parse', 'HEAD']);
             $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(20, 18))), $sha);
             $annotatedShas[$i] = $sha;
         }
@@ -403,12 +389,12 @@ final class BackfillCommandTest extends TestCase
 
     public function testFastAstOnlyBackfillPopulatesComplexityAndTypesWithoutRunningTests(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         // Remove vendor/ to confirm AST-only backfill does not require PHPUnit or Composer dependencies
-        (new Process(['rm', '-rf', $this->tempRepoDir . '/vendor']))->mustRun();
+        (new Process(['rm', '-rf', $this->git->repoDir . '/vendor']))->mustRun();
 
-        file_put_contents($this->tempRepoDir . '/src/Sample.php', <<<'PHP'
+        file_put_contents($this->git->repoDir . '/src/Sample.php', <<<'PHP'
         <?php
 
         namespace App;
@@ -421,12 +407,12 @@ final class BackfillCommandTest extends TestCase
             }
         }
         PHP);
-        $this->runGit(['add', 'src/Sample.php']);
-        $this->runGit(['commit', '-m', 'Add Sample with coverage only']);
-        $sha1 = $this->runGit(['rev-parse', 'HEAD']);
+        $this->git->runGit(['add', 'src/Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Add Sample with coverage only']);
+        $sha1 = $this->git->runGit(['rev-parse', 'HEAD']);
         $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(20, 16))), $sha1);
 
-        file_put_contents($this->tempRepoDir . '/src/Sample.php', <<<'PHP'
+        file_put_contents($this->git->repoDir . '/src/Sample.php', <<<'PHP'
         <?php
 
         namespace App;
@@ -447,9 +433,9 @@ final class BackfillCommandTest extends TestCase
             }
         }
         PHP);
-        $this->runGit(['add', 'src/Sample.php']);
-        $this->runGit(['commit', '-m', 'Update Sample without any note']);
-        $sha2 = $this->runGit(['rev-parse', 'HEAD']);
+        $this->git->runGit(['add', 'src/Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Update Sample without any note']);
+        $sha2 = $this->git->runGit(['rev-parse', 'HEAD']);
 
         $tester = new CommandTester(new BackfillCommand(storage: $storage));
         // Inspecting 3 commits includes initial commit without src/ directory (skips cleanly)
@@ -501,7 +487,7 @@ final class BackfillCommandTest extends TestCase
 
         // Absolute --source path inside repo root is normalized cleanly with --force
         $absExit = $tester->execute([
-            '--source' => [$this->tempRepoDir . '/src'],
+            '--source' => [$this->git->repoDir . '/src'],
             '--limit' => '1',
             '--force' => true,
             '--no-fetch' => true,
@@ -526,16 +512,5 @@ final class BackfillCommandTest extends TestCase
         ]);
         self::assertSame(Command::FAILURE, $traversalExit);
         self::assertStringContainsString('cannot traverse outside the repository root', $tester->getDisplay());
-    }
-
-    /**
-     * @param list<string> $args
-     */
-    private function runGit(array $args, ?string $cwd = null): string
-    {
-        $process = new Process(['git', ...$args], $cwd ?? $this->tempRepoDir);
-        $process->mustRun();
-
-        return trim($process->getOutput());
     }
 }
