@@ -1,0 +1,1150 @@
+{
+    "version": 1,
+    "coverage": {
+        "project": {
+            "percentage": 99.28,
+            "statements": 2076,
+            "covered": 2061,
+            "max_crap": 54.0,
+            "crap_hotspots": 2
+        },
+        "items": {
+            "Sebb\\QualityNotes\\Analysis\\AnalysisResult": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Analysis\\CognitiveComplexityCalculator": {
+                "percentage": 100.0,
+                "statements": 91,
+                "covered": 91,
+                "max_crap": 20.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Analysis\\CyclomaticComplexityCalculator": {
+                "percentage": 100.0,
+                "statements": 20,
+                "covered": 20,
+                "max_crap": 5.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Analysis\\SourceAnalyzer": {
+                "percentage": 98.55,
+                "statements": 207,
+                "covered": 204,
+                "max_crap": 20.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Analysis\\TypeCoverageCalculator": {
+                "percentage": 100.0,
+                "statements": 47,
+                "covered": 47,
+                "max_crap": 4.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Command\\BackfillCommand": {
+                "percentage": 98.69,
+                "statements": 153,
+                "covered": 151,
+                "max_crap": 32.0,
+                "crap_hotspots": 1
+            },
+            "Sebb\\QualityNotes\\Command\\CompareCommand": {
+                "percentage": 100.0,
+                "statements": 129,
+                "covered": 129,
+                "max_crap": 54.0,
+                "crap_hotspots": 1
+            },
+            "Sebb\\QualityNotes\\Command\\HistoryCommand": {
+                "percentage": 100.0,
+                "statements": 120,
+                "covered": 120,
+                "max_crap": 28.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Command\\HistoryTarget": {
+                "percentage": 100.0,
+                "statements": 9,
+                "covered": 9,
+                "max_crap": 5.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Command\\RecordCommand": {
+                "percentage": 100.0,
+                "statements": 46,
+                "covered": 46,
+                "max_crap": 14.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityDistribution": {
+                "percentage": 100.0,
+                "statements": 5,
+                "covered": 5,
+                "max_crap": 4.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityItemMetrics": {
+                "percentage": 100.0,
+                "statements": 5,
+                "covered": 5,
+                "max_crap": 4.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityProjectMetrics": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexitySummary": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Coverage\\CloverParser": {
+                "percentage": 98.96,
+                "statements": 96,
+                "covered": 95,
+                "max_crap": 17.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Coverage\\CoverageSummary": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Coverage\\ItemMetrics": {
+                "percentage": 100.0,
+                "statements": 9,
+                "covered": 9,
+                "max_crap": 5.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityDiff": {
+                "percentage": 100.0,
+                "statements": 15,
+                "covered": 15,
+                "max_crap": 2.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityDiffer": {
+                "percentage": 100.0,
+                "statements": 47,
+                "covered": 47,
+                "max_crap": 9.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityItemDiff": {
+                "percentage": 100.0,
+                "statements": 7,
+                "covered": 7,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\CoverageDiff": {
+                "percentage": 100.0,
+                "statements": 15,
+                "covered": 15,
+                "max_crap": 6.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\CoverageDiffer": {
+                "percentage": 100.0,
+                "statements": 47,
+                "covered": 47,
+                "max_crap": 9.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\ItemDiff": {
+                "percentage": 100.0,
+                "statements": 14,
+                "covered": 14,
+                "max_crap": 8.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\QualityDiff": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageDiff": {
+                "percentage": 100.0,
+                "statements": 7,
+                "covered": 7,
+                "max_crap": 2.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageDiffer": {
+                "percentage": 100.0,
+                "statements": 47,
+                "covered": 47,
+                "max_crap": 9.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageItemDiff": {
+                "percentage": 100.0,
+                "statements": 8,
+                "covered": 8,
+                "max_crap": 4.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Git\\GitNotesStorage": {
+                "percentage": 97.64,
+                "statements": 254,
+                "covered": 248,
+                "max_crap": 12.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Git\\HistoryEntry": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Git\\ResolvedBaseline": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Report\\ConsoleFormatter": {
+                "percentage": 100.0,
+                "statements": 201,
+                "covered": 201,
+                "max_crap": 19.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Report\\JsonFormatter": {
+                "percentage": 100.0,
+                "statements": 2,
+                "covered": 2,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Report\\MarkdownFormatter": {
+                "percentage": 99.41,
+                "statements": 338,
+                "covered": 336,
+                "max_crap": 26.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Serializer\\QualitySerializer": {
+                "percentage": 98.63,
+                "statements": 73,
+                "covered": 72,
+                "max_crap": 9.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Snapshot\\QualitySnapshot": {
+                "percentage": 100.0,
+                "statements": 21,
+                "covered": 21,
+                "max_crap": 5.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Types\\TypeBucket": {
+                "percentage": 100.0,
+                "statements": 11,
+                "covered": 11,
+                "max_crap": 3.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Types\\TypeCoverageMetrics": {
+                "percentage": 100.0,
+                "statements": 24,
+                "covered": 24,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\QualityNotes\\Types\\TypeCoverageSummary": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            }
+        }
+    },
+    "complexity": {
+        "project": {
+            "files": 42,
+            "classes": 42,
+            "methods": 134,
+            "ncloc": 3580,
+            "cyclomatic": {
+                "total": 878,
+                "avg": 6.55,
+                "max": 62
+            },
+            "cognitive": {
+                "total": 810,
+                "avg": 6.04,
+                "max": 58,
+                "hotspots": 16
+            }
+        },
+        "items": {
+            "Sebb\\QualityNotes\\Analysis\\AnalysisResult": {
+                "methods": 1,
+                "ncloc": 12,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Analysis\\CognitiveComplexityCalculator": {
+                "methods": 9,
+                "ncloc": 203,
+                "cyclomatic": {
+                    "total": 56,
+                    "avg": 6.22,
+                    "max": 19
+                },
+                "cognitive": {
+                    "total": 27,
+                    "avg": 3.0,
+                    "max": 12,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Analysis\\CyclomaticComplexityCalculator": {
+                "methods": 5,
+                "ncloc": 81,
+                "cyclomatic": {
+                    "total": 15,
+                    "avg": 3.0,
+                    "max": 5
+                },
+                "cognitive": {
+                    "total": 8,
+                    "avg": 1.6,
+                    "max": 4,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Analysis\\SourceAnalyzer": {
+                "methods": 7,
+                "ncloc": 284,
+                "cyclomatic": {
+                    "total": 54,
+                    "avg": 7.71,
+                    "max": 22
+                },
+                "cognitive": {
+                    "total": 75,
+                    "avg": 10.71,
+                    "max": 34,
+                    "hotspots": 2
+                }
+            },
+            "Sebb\\QualityNotes\\Analysis\\TypeCoverageCalculator": {
+                "methods": 6,
+                "ncloc": 90,
+                "cyclomatic": {
+                    "total": 17,
+                    "avg": 2.83,
+                    "max": 4
+                },
+                "cognitive": {
+                    "total": 16,
+                    "avg": 2.67,
+                    "max": 6,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Command\\BackfillCommand": {
+                "methods": 5,
+                "ncloc": 258,
+                "cyclomatic": {
+                    "total": 60,
+                    "avg": 12.0,
+                    "max": 34
+                },
+                "cognitive": {
+                    "total": 96,
+                    "avg": 19.2,
+                    "max": 58,
+                    "hotspots": 2
+                }
+            },
+            "Sebb\\QualityNotes\\Command\\CompareCommand": {
+                "methods": 2,
+                "ncloc": 227,
+                "cyclomatic": {
+                    "total": 63,
+                    "avg": 31.5,
+                    "max": 62
+                },
+                "cognitive": {
+                    "total": 43,
+                    "avg": 21.5,
+                    "max": 43,
+                    "hotspots": 1
+                }
+            },
+            "Sebb\\QualityNotes\\Command\\HistoryCommand": {
+                "methods": 5,
+                "ncloc": 211,
+                "cyclomatic": {
+                    "total": 45,
+                    "avg": 9.0,
+                    "max": 29
+                },
+                "cognitive": {
+                    "total": 62,
+                    "avg": 12.4,
+                    "max": 48,
+                    "hotspots": 1
+                }
+            },
+            "Sebb\\QualityNotes\\Command\\HistoryTarget": {
+                "methods": 3,
+                "ncloc": 27,
+                "cyclomatic": {
+                    "total": 9,
+                    "avg": 3.0,
+                    "max": 7
+                },
+                "cognitive": {
+                    "total": 5,
+                    "avg": 1.67,
+                    "max": 5,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Command\\RecordCommand": {
+                "methods": 2,
+                "ncloc": 104,
+                "cyclomatic": {
+                    "total": 17,
+                    "avg": 8.5,
+                    "max": 16
+                },
+                "cognitive": {
+                    "total": 13,
+                    "avg": 6.5,
+                    "max": 13,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityDistribution": {
+                "methods": 2,
+                "ncloc": 19,
+                "cyclomatic": {
+                    "total": 5,
+                    "avg": 2.5,
+                    "max": 4
+                },
+                "cognitive": {
+                    "total": 1,
+                    "avg": 0.5,
+                    "max": 1,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityItemMetrics": {
+                "methods": 2,
+                "ncloc": 19,
+                "cyclomatic": {
+                    "total": 5,
+                    "avg": 2.5,
+                    "max": 4
+                },
+                "cognitive": {
+                    "total": 1,
+                    "avg": 0.5,
+                    "max": 1,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityProjectMetrics": {
+                "methods": 1,
+                "ncloc": 14,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexitySummary": {
+                "methods": 1,
+                "ncloc": 11,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Coverage\\CloverParser": {
+                "methods": 4,
+                "ncloc": 138,
+                "cyclomatic": {
+                    "total": 40,
+                    "avg": 10.0,
+                    "max": 20
+                },
+                "cognitive": {
+                    "total": 50,
+                    "avg": 12.5,
+                    "max": 25,
+                    "hotspots": 1
+                }
+            },
+            "Sebb\\QualityNotes\\Coverage\\CoverageSummary": {
+                "methods": 1,
+                "ncloc": 10,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Coverage\\ItemMetrics": {
+                "methods": 3,
+                "ncloc": 31,
+                "cyclomatic": {
+                    "total": 9,
+                    "avg": 3.0,
+                    "max": 5
+                },
+                "cognitive": {
+                    "total": 2,
+                    "avg": 0.67,
+                    "max": 1,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityDiff": {
+                "methods": 1,
+                "ncloc": 38,
+                "cyclomatic": {
+                    "total": 4,
+                    "avg": 4.0,
+                    "max": 4
+                },
+                "cognitive": {
+                    "total": 2,
+                    "avg": 2.0,
+                    "max": 2,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityDiffer": {
+                "methods": 1,
+                "ncloc": 65,
+                "cyclomatic": {
+                    "total": 11,
+                    "avg": 11.0,
+                    "max": 11
+                },
+                "cognitive": {
+                    "total": 11,
+                    "avg": 11.0,
+                    "max": 11,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityItemDiff": {
+                "methods": 1,
+                "ncloc": 27,
+                "cyclomatic": {
+                    "total": 15,
+                    "avg": 15.0,
+                    "max": 15
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\CoverageDiff": {
+                "methods": 1,
+                "ncloc": 36,
+                "cyclomatic": {
+                    "total": 6,
+                    "avg": 6.0,
+                    "max": 6
+                },
+                "cognitive": {
+                    "total": 8,
+                    "avg": 8.0,
+                    "max": 8,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\CoverageDiffer": {
+                "methods": 1,
+                "ncloc": 65,
+                "cyclomatic": {
+                    "total": 11,
+                    "avg": 11.0,
+                    "max": 11
+                },
+                "cognitive": {
+                    "total": 11,
+                    "avg": 11.0,
+                    "max": 11,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\ItemChangeType": {
+                "methods": 0,
+                "ncloc": 8,
+                "cyclomatic": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\ItemDiff": {
+                "methods": 1,
+                "ncloc": 33,
+                "cyclomatic": {
+                    "total": 14,
+                    "avg": 14.0,
+                    "max": 14
+                },
+                "cognitive": {
+                    "total": 5,
+                    "avg": 5.0,
+                    "max": 5,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\QualityDiff": {
+                "methods": 1,
+                "ncloc": 11,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageDiff": {
+                "methods": 1,
+                "ncloc": 26,
+                "cyclomatic": {
+                    "total": 2,
+                    "avg": 2.0,
+                    "max": 2
+                },
+                "cognitive": {
+                    "total": 2,
+                    "avg": 2.0,
+                    "max": 2,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageDiffer": {
+                "methods": 1,
+                "ncloc": 65,
+                "cyclomatic": {
+                    "total": 11,
+                    "avg": 11.0,
+                    "max": 11
+                },
+                "cognitive": {
+                    "total": 11,
+                    "avg": 11.0,
+                    "max": 11,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageItemDiff": {
+                "methods": 1,
+                "ncloc": 25,
+                "cyclomatic": {
+                    "total": 10,
+                    "avg": 10.0,
+                    "max": 10
+                },
+                "cognitive": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Git\\BaselineResolutionStrategy": {
+                "methods": 0,
+                "ncloc": 7,
+                "cyclomatic": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Git\\GitNotesStorage": {
+                "methods": 18,
+                "ncloc": 377,
+                "cyclomatic": {
+                    "total": 79,
+                    "avg": 4.39,
+                    "max": 12
+                },
+                "cognitive": {
+                    "total": 77,
+                    "avg": 4.28,
+                    "max": 15,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Git\\HistoryEntry": {
+                "methods": 1,
+                "ncloc": 15,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Git\\ResolvedBaseline": {
+                "methods": 1,
+                "ncloc": 12,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Report\\ConsoleFormatter": {
+                "methods": 6,
+                "ncloc": 256,
+                "cyclomatic": {
+                    "total": 82,
+                    "avg": 13.67,
+                    "max": 25
+                },
+                "cognitive": {
+                    "total": 75,
+                    "avg": 12.5,
+                    "max": 23,
+                    "hotspots": 3
+                }
+            },
+            "Sebb\\QualityNotes\\Report\\JsonFormatter": {
+                "methods": 2,
+                "ncloc": 15,
+                "cyclomatic": {
+                    "total": 2,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Report\\MarkdownFormatter": {
+                "methods": 18,
+                "ncloc": 466,
+                "cyclomatic": {
+                    "total": 176,
+                    "avg": 9.78,
+                    "max": 29
+                },
+                "cognitive": {
+                    "total": 187,
+                    "avg": 10.39,
+                    "max": 37,
+                    "hotspots": 6
+                }
+            },
+            "Sebb\\QualityNotes\\Report\\ReportFormat": {
+                "methods": 0,
+                "ncloc": 8,
+                "cyclomatic": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Serializer\\QualitySerializer": {
+                "methods": 6,
+                "ncloc": 127,
+                "cyclomatic": {
+                    "total": 21,
+                    "avg": 3.5,
+                    "max": 9
+                },
+                "cognitive": {
+                    "total": 15,
+                    "avg": 2.5,
+                    "max": 7,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Snapshot\\MetricSection": {
+                "methods": 0,
+                "ncloc": 8,
+                "cyclomatic": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Snapshot\\QualitySnapshot": {
+                "methods": 4,
+                "ncloc": 55,
+                "cyclomatic": {
+                    "total": 18,
+                    "avg": 4.5,
+                    "max": 8
+                },
+                "cognitive": {
+                    "total": 4,
+                    "avg": 1.0,
+                    "max": 2,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Types\\TypeBucket": {
+                "methods": 4,
+                "ncloc": 33,
+                "cyclomatic": {
+                    "total": 8,
+                    "avg": 2.0,
+                    "max": 3
+                },
+                "cognitive": {
+                    "total": 2,
+                    "avg": 0.5,
+                    "max": 1,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Types\\TypeCoverageMetrics": {
+                "methods": 4,
+                "ncloc": 53,
+                "cyclomatic": {
+                    "total": 5,
+                    "avg": 1.25,
+                    "max": 2
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            },
+            "Sebb\\QualityNotes\\Types\\TypeCoverageSummary": {
+                "methods": 1,
+                "ncloc": 10,
+                "cyclomatic": {
+                    "total": 1,
+                    "avg": 1.0,
+                    "max": 1
+                },
+                "cognitive": {
+                    "total": 0,
+                    "avg": 0.0,
+                    "max": 0,
+                    "hotspots": 0
+                }
+            }
+        }
+    },
+    "types": {
+        "project": {
+            "percentage": 100.0,
+            "typed": 511,
+            "total": 511,
+            "params": {
+                "percentage": 100.0,
+                "typed": 248,
+                "total": 248
+            },
+            "returns": {
+                "percentage": 100.0,
+                "typed": 113,
+                "total": 113
+            },
+            "properties": {
+                "percentage": 100.0,
+                "typed": 140,
+                "total": 140
+            },
+            "constants": {
+                "percentage": 100.0,
+                "typed": 10,
+                "total": 10
+            }
+        },
+        "items": {
+            "Sebb\\QualityNotes\\Analysis\\AnalysisResult": {
+                "percentage": 100.0,
+                "typed": 2,
+                "total": 2
+            },
+            "Sebb\\QualityNotes\\Analysis\\CognitiveComplexityCalculator": {
+                "percentage": 100.0,
+                "typed": 49,
+                "total": 49
+            },
+            "Sebb\\QualityNotes\\Analysis\\CyclomaticComplexityCalculator": {
+                "percentage": 100.0,
+                "typed": 10,
+                "total": 10
+            },
+            "Sebb\\QualityNotes\\Analysis\\SourceAnalyzer": {
+                "percentage": 100.0,
+                "typed": 25,
+                "total": 25
+            },
+            "Sebb\\QualityNotes\\Analysis\\TypeCoverageCalculator": {
+                "percentage": 100.0,
+                "typed": 12,
+                "total": 12
+            },
+            "Sebb\\QualityNotes\\Command\\BackfillCommand": {
+                "percentage": 100.0,
+                "typed": 31,
+                "total": 31
+            },
+            "Sebb\\QualityNotes\\Command\\CompareCommand": {
+                "percentage": 100.0,
+                "typed": 27,
+                "total": 27
+            },
+            "Sebb\\QualityNotes\\Command\\HistoryCommand": {
+                "percentage": 100.0,
+                "typed": 21,
+                "total": 21
+            },
+            "Sebb\\QualityNotes\\Command\\HistoryTarget": {
+                "percentage": 100.0,
+                "typed": 9,
+                "total": 9
+            },
+            "Sebb\\QualityNotes\\Command\\RecordCommand": {
+                "percentage": 100.0,
+                "typed": 15,
+                "total": 15
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityDistribution": {
+                "percentage": 100.0,
+                "typed": 6,
+                "total": 6
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityItemMetrics": {
+                "percentage": 100.0,
+                "typed": 6,
+                "total": 6
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexityProjectMetrics": {
+                "percentage": 100.0,
+                "typed": 6,
+                "total": 6
+            },
+            "Sebb\\QualityNotes\\Complexity\\ComplexitySummary": {
+                "percentage": 100.0,
+                "typed": 3,
+                "total": 3
+            },
+            "Sebb\\QualityNotes\\Coverage\\CloverParser": {
+                "percentage": 100.0,
+                "typed": 11,
+                "total": 11
+            },
+            "Sebb\\QualityNotes\\Coverage\\CoverageSummary": {
+                "percentage": 100.0,
+                "typed": 2,
+                "total": 2
+            },
+            "Sebb\\QualityNotes\\Coverage\\ItemMetrics": {
+                "percentage": 100.0,
+                "typed": 12,
+                "total": 12
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityDiff": {
+                "percentage": 100.0,
+                "typed": 12,
+                "total": 12
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityDiffer": {
+                "percentage": 100.0,
+                "typed": 5,
+                "total": 5
+            },
+            "Sebb\\QualityNotes\\Diff\\ComplexityItemDiff": {
+                "percentage": 100.0,
+                "typed": 11,
+                "total": 11
+            },
+            "Sebb\\QualityNotes\\Diff\\CoverageDiff": {
+                "percentage": 100.0,
+                "typed": 10,
+                "total": 10
+            },
+            "Sebb\\QualityNotes\\Diff\\CoverageDiffer": {
+                "percentage": 100.0,
+                "typed": 5,
+                "total": 5
+            },
+            "Sebb\\QualityNotes\\Diff\\ItemDiff": {
+                "percentage": 100.0,
+                "typed": 9,
+                "total": 9
+            },
+            "Sebb\\QualityNotes\\Diff\\QualityDiff": {
+                "percentage": 100.0,
+                "typed": 3,
+                "total": 3
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageDiff": {
+                "percentage": 100.0,
+                "typed": 8,
+                "total": 8
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageDiffer": {
+                "percentage": 100.0,
+                "typed": 5,
+                "total": 5
+            },
+            "Sebb\\QualityNotes\\Diff\\TypeCoverageItemDiff": {
+                "percentage": 100.0,
+                "typed": 7,
+                "total": 7
+            },
+            "Sebb\\QualityNotes\\Git\\GitNotesStorage": {
+                "percentage": 100.0,
+                "typed": 61,
+                "total": 61
+            },
+            "Sebb\\QualityNotes\\Git\\HistoryEntry": {
+                "percentage": 100.0,
+                "typed": 6,
+                "total": 6
+            },
+            "Sebb\\QualityNotes\\Git\\ResolvedBaseline": {
+                "percentage": 100.0,
+                "typed": 3,
+                "total": 3
+            },
+            "Sebb\\QualityNotes\\Report\\ConsoleFormatter": {
+                "percentage": 100.0,
+                "typed": 17,
+                "total": 17
+            },
+            "Sebb\\QualityNotes\\Report\\JsonFormatter": {
+                "percentage": 100.0,
+                "typed": 3,
+                "total": 3
+            },
+            "Sebb\\QualityNotes\\Report\\MarkdownFormatter": {
+                "percentage": 100.0,
+                "typed": 45,
+                "total": 45
+            },
+            "Sebb\\QualityNotes\\Serializer\\QualitySerializer": {
+                "percentage": 100.0,
+                "typed": 14,
+                "total": 14
+            },
+            "Sebb\\QualityNotes\\Snapshot\\QualitySnapshot": {
+                "percentage": 100.0,
+                "typed": 11,
+                "total": 11
+            },
+            "Sebb\\QualityNotes\\Types\\TypeBucket": {
+                "percentage": 100.0,
+                "typed": 11,
+                "total": 11
+            },
+            "Sebb\\QualityNotes\\Types\\TypeCoverageMetrics": {
+                "percentage": 100.0,
+                "typed": 16,
+                "total": 16
+            },
+            "Sebb\\QualityNotes\\Types\\TypeCoverageSummary": {
+                "percentage": 100.0,
+                "typed": 2,
+                "total": 2
+            }
+        }
+    }
+}
