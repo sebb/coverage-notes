@@ -73,7 +73,7 @@ jobs:
       - run: composer install --no-interaction --prefer-dist
       - run: vendor/bin/phpunit --coverage-clover=coverage.xml
 
-      - uses: sebb/quality-notes@v0.2.0
+      - uses: sebb/quality-notes@v0.3.1
         with:
           clover-file: coverage.xml
           base-branch: main
