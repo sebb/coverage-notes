@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Tests\Command;
+namespace Sebb\QualityNotes\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
-use Sebb\CoverageNotes\Command\HistoryCommand;
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
-use Sebb\CoverageNotes\Coverage\ItemMetrics;
-use Sebb\CoverageNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Command\HistoryCommand;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
+use Sebb\QualityNotes\Git\GitNotesStorage;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
@@ -19,7 +19,7 @@ final class HistoryCommandTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->tempRepoDir = sys_get_temp_dir() . '/coverage-notes-history-' . bin2hex(random_bytes(6));
+        $this->tempRepoDir = sys_get_temp_dir() . '/quality-notes-history-' . bin2hex(random_bytes(6));
         mkdir($this->tempRepoDir, 0777, true);
 
         $this->runGit(['init', '-b', 'main']);

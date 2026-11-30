@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Report;
+namespace Sebb\QualityNotes\Report;
 
 enum ReportFormat: string
 {

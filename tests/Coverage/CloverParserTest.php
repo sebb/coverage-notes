@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Tests\Coverage;
+namespace Sebb\QualityNotes\Tests\Coverage;
 
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use Sebb\CoverageNotes\Coverage\CloverParser;
-use Sebb\CoverageNotes\Coverage\ItemMetrics;
-use Sebb\CoverageNotes\Serializer\CoverageSerializer;
+use Sebb\QualityNotes\Coverage\CloverParser;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
+use Sebb\QualityNotes\Serializer\CoverageSerializer;
 
 final class CloverParserTest extends TestCase
 {

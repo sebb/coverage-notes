@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Tests\Diff;
+namespace Sebb\QualityNotes\Tests\Diff;
 
 use PHPUnit\Framework\TestCase;
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
-use Sebb\CoverageNotes\Coverage\ItemMetrics;
-use Sebb\CoverageNotes\Diff\CoverageDiffer;
-use Sebb\CoverageNotes\Diff\ItemChangeType;
-use Sebb\CoverageNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
+use Sebb\QualityNotes\Diff\CoverageDiffer;
+use Sebb\QualityNotes\Diff\ItemChangeType;
+use Sebb\QualityNotes\Report\MarkdownFormatter;
 
 final class CoverageDifferTest extends TestCase
 {

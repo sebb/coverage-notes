@@ -1,6 +1,6 @@
 {
-    "name": "sebb/coverage-notes",
-    "description": "Track and compare PHPUnit code coverage evolution using Git notes without third-party services.",
+    "name": "sebb/quality-notes",
+    "description": "Track and compare code quality evolution using Git notes without third-party services.",
     "type": "project",
     "license": "MIT",
     "authors": [
@@ -26,16 +26,16 @@
     },
     "autoload": {
         "psr-4": {
-            "Sebb\\CoverageNotes\\": "src/"
+            "Sebb\\QualityNotes\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Sebb\\CoverageNotes\\Tests\\": "tests/"
+            "Sebb\\QualityNotes\\Tests\\": "tests/"
         }
     },
     "bin": [
-        "bin/coverage-notes"
+        "bin/quality-notes"
     ],
     "scripts": {
         "build:phar": "box compile",

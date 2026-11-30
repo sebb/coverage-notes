@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Command;
+namespace Sebb\QualityNotes\Command;
 
-use Sebb\CoverageNotes\Coverage\CloverParser;
-use Sebb\CoverageNotes\Diff\CoverageDiffer;
-use Sebb\CoverageNotes\Git\BaselineResolutionStrategy;
-use Sebb\CoverageNotes\Git\GitNotesStorage;
-use Sebb\CoverageNotes\Report\ConsoleFormatter;
-use Sebb\CoverageNotes\Report\JsonFormatter;
-use Sebb\CoverageNotes\Report\MarkdownFormatter;
-use Sebb\CoverageNotes\Report\ReportFormat;
+use Sebb\QualityNotes\Coverage\CloverParser;
+use Sebb\QualityNotes\Diff\CoverageDiffer;
+use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
+use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Report\ConsoleFormatter;
+use Sebb\QualityNotes\Report\JsonFormatter;
+use Sebb\QualityNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Report\ReportFormat;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -46,11 +46,11 @@ final readonly class CompareCommand
         BaselineResolutionStrategy $strategy = BaselineResolutionStrategy::MergeBase,
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "coverage" for refs/notes/coverage)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
         string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
         #[Option(description: 'Git remote name for fetching notes')]
         string $remote = 'origin',
-        #[Option(description: 'Fetch coverage notes from the remote before comparing')]
+        #[Option(description: 'Fetch quality notes from the remote before comparing')]
         bool $fetch = true,
         #[Option(description: 'Output format: "console", "markdown", or "json"', shortcut: 'f')]
         ReportFormat $format = ReportFormat::Console,

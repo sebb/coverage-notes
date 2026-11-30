@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Coverage;
+namespace Sebb\QualityNotes\Coverage;
 
 final readonly class ItemMetrics
 {

@@ -12,7 +12,7 @@ $finder = (new Finder())
         __DIR__ . '/tests',
     ])
     ->append([
-        __DIR__ . '/bin/coverage-notes',
+        __DIR__ . '/bin/quality-notes',
         __FILE__,
     ]);
 

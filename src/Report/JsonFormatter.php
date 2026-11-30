@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Report;
+namespace Sebb\QualityNotes\Report;
 
-use Sebb\CoverageNotes\Diff\CoverageDiff;
-use Sebb\CoverageNotes\Serializer\CoverageSerializer;
+use Sebb\QualityNotes\Diff\CoverageDiff;
+use Sebb\QualityNotes\Serializer\CoverageSerializer;
 
 final readonly class JsonFormatter
 {

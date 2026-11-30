@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Git;
+namespace Sebb\QualityNotes\Git;
 
 use RuntimeException;
-use Sebb\CoverageNotes\Coverage\CoverageSummary;
-use Sebb\CoverageNotes\Serializer\CoverageSerializer;
+use Sebb\QualityNotes\Coverage\CoverageSummary;
+use Sebb\QualityNotes\Serializer\CoverageSerializer;
 use Symfony\Component\Process\Process;
 use Throwable;
 
 final readonly class GitNotesStorage
 {
-    public const string DEFAULT_NOTES_REF = 'coverage';
+    public const string DEFAULT_NOTES_REF = 'quality';
     public const int DEFAULT_MAX_WALK_BACK = 50;
 
     public function __construct(

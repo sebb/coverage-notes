@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Diff;
+namespace Sebb\QualityNotes\Diff;
 
 enum ItemChangeType: string
 {

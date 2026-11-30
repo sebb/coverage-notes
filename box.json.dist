@@ -1,5 +1,5 @@
 {
-    "output": "build/coverage-notes.phar",
+    "output": "build/quality-notes.phar",
     "compression": "GZ",
     "check-requirements": false,
     "git-version": "git_version"

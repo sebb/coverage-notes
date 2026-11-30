@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Tests\Git;
+namespace Sebb\QualityNotes\Tests\Git;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use Sebb\CoverageNotes\Command\CompareCommand;
-use Sebb\CoverageNotes\Command\RecordCommand;
-use Sebb\CoverageNotes\Git\BaselineResolutionStrategy;
-use Sebb\CoverageNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Command\CompareCommand;
+use Sebb\QualityNotes\Command\RecordCommand;
+use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
+use Sebb\QualityNotes\Git\GitNotesStorage;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
@@ -22,7 +22,7 @@ final class GitNotesIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->tempRootDir = sys_get_temp_dir() . '/coverage-notes-test-' . bin2hex(random_bytes(6));
+        $this->tempRootDir = sys_get_temp_dir() . '/quality-notes-test-' . bin2hex(random_bytes(6));
         $this->tempRemoteDir = $this->tempRootDir . '/remote.git';
         $this->tempRepoDir = $this->tempRootDir . '/repo';
 
@@ -63,7 +63,7 @@ final class GitNotesIntegrationTest extends TestCase
             '--push' => true,
         ]);
         self::assertSame(Command::SUCCESS, $exitCode);
-        self::assertStringContainsString('Pushed refs/notes/coverage to origin.', $recordTester->getDisplay());
+        self::assertStringContainsString('Pushed refs/notes/quality to origin.', $recordTester->getDisplay());
 
         // 2. Commit 2 on main with another note pushed (exercises fetch + merge -s ours on remote notes)
         file_put_contents($this->tempRepoDir . '/file.txt', "commit 2\n");
@@ -95,7 +95,7 @@ final class GitNotesIntegrationTest extends TestCase
         $this->runGit(['commit', '-m', 'Add feature tests']);
 
         // Delete local notes ref so CompareCommand must fetch them from origin
-        $this->runGit(['update-ref', '-d', 'refs/notes/coverage']);
+        $this->runGit(['update-ref', '-d', 'refs/notes/quality']);
 
         // Without maxWalkBack, Commit 3 has no note so resolveBaseline(maxWalkBack: 0) returns null
         self::assertTrue($storage->fetchNotes());

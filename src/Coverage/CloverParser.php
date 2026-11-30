@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Sebb\CoverageNotes\Coverage;
+namespace Sebb\QualityNotes\Coverage;
 
 use InvalidArgumentException;
 use SimpleXMLElement;
