@@ -14,6 +14,7 @@ final readonly class HistoryEntry
         public string $subject,
         public string $committedAt,
         public ?CoverageSummary $summary,
+        public ?string $firstParentSha = null,
     ) {
     }
 }

@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace Sebb\CoverageNotes\Command;
 
+use InvalidArgumentException;
+use Sebb\CoverageNotes\Coverage\CoverageSummary;
+use Sebb\CoverageNotes\Git\BaselineResolutionStrategy;
 use Sebb\CoverageNotes\Git\GitNotesStorage;
+use Sebb\CoverageNotes\Git\HistoryEntry;
+use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
@@ -14,7 +19,7 @@ use Throwable;
 
 #[AsCommand(
     name: 'history',
-    description: 'Display recent commits alongside their coverage evolution.',
+    description: 'Display recent commits or a commit range alongside their coverage evolution.',
 )]
 final readonly class HistoryCommand
 {
@@ -25,10 +30,12 @@ final readonly class HistoryCommand
 
     public function __invoke(
         OutputInterface $output,
-        #[Option(description: 'Maximum number of recent commits to inspect', shortcut: 'l')]
-        int $limit = 10,
-        #[Option(description: 'Branch or commit reference to inspect', shortcut: 'b')]
-        string $branch = 'HEAD',
+        #[Argument(description: 'Git commit reference or double-/triple-dot range to inspect (e.g. "v0.1.0..v0.2.0", "main..HEAD", "main...feature")')]
+        ?string $range = null,
+        #[Option(description: 'Maximum number of commits to inspect (defaults to 10 unless a double-/triple-dot range is given)', shortcut: 'l')]
+        ?int $limit = null,
+        #[Option(description: 'Branch or commit reference to inspect (defaults to "HEAD"; cannot be combined with the range argument)', shortcut: 'b')]
+        ?string $branch = null,
         #[Option(description: 'Git notes ref namespace (e.g. "coverage" for refs/notes/coverage)')]
         string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
         #[Option(description: 'Git remote name for fetching notes')]
@@ -36,6 +43,14 @@ final readonly class HistoryCommand
         #[Option(description: 'Fetch coverage notes from the remote before inspecting history')]
         bool $fetch = true,
     ): int {
+        try {
+            $target = HistoryTarget::resolve($range, $branch, $limit);
+        } catch (InvalidArgumentException $e) {
+            $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
+
+            return Command::FAILURE;
+        }
+
         $storage = $this->storage ?? new GitNotesStorage();
 
         try {
@@ -43,7 +58,7 @@ final readonly class HistoryCommand
                 $storage->fetchNotes($ref, $remote);
             }
 
-            $entries = $storage->getHistory(max(1, $limit), $branch, $ref);
+            $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref);
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
@@ -59,19 +74,17 @@ final readonly class HistoryCommand
         $table = new Table($output);
         $table->setHeaders(['Commit', 'Date', 'Coverage', 'Delta', 'Statements', 'Subject']);
 
-        $count = count($entries);
-        for ($i = 0; $i < $count; ++$i) {
-            $entry = $entries[$i];
-            $summary = $entry->summary;
+        /** @var array<string, HistoryEntry> $entriesBySha */
+        $entriesBySha = [];
+        foreach ($entries as $entry) {
+            $entriesBySha[$entry->commitSha] = $entry;
+        }
 
-            // Find previous recorded coverage in the list (older commit) to compute delta
-            $previousSummary = null;
-            for ($j = $i + 1; $j < $count; ++$j) {
-                if ($entries[$j]->summary !== null) {
-                    $previousSummary = $entries[$j]->summary;
-                    break;
-                }
-            }
+        /** @var array<string, ?CoverageSummary> $externalBaselineCache */
+        $externalBaselineCache = [];
+
+        foreach ($entries as $entry) {
+            $summary = $entry->summary;
 
             if ($summary === null) {
                 $table->addRow([
@@ -83,6 +96,34 @@ final readonly class HistoryCommand
                     $entry->subject,
                 ]);
                 continue;
+            }
+
+            // Walk the commit's first-parent chain inside the displayed entries first,
+            // then fall back to a --first-parent lookup if the chain exits the displayed set.
+            $previousSummary = null;
+            $cursor = $entry->firstParentSha;
+            while ($cursor !== null && isset($entriesBySha[$cursor])) {
+                $candidate = $entriesBySha[$cursor];
+                if ($candidate->summary !== null) {
+                    $previousSummary = $candidate->summary;
+                    break;
+                }
+
+                $cursor = $candidate->firstParentSha;
+            }
+
+            if ($previousSummary === null && $cursor !== null) {
+                if (!array_key_exists($cursor, $externalBaselineCache)) {
+                    $externalBaselineCache[$cursor] = $storage->resolveBaseline(
+                        $cursor,
+                        BaselineResolutionStrategy::Direct,
+                        $ref,
+                        GitNotesStorage::DEFAULT_MAX_WALK_BACK,
+                        firstParentOnly: true,
+                    )?->summary;
+                }
+
+                $previousSummary = $externalBaselineCache[$cursor];
             }
 
             $deltaStr = '<fg=gray>-</>';
