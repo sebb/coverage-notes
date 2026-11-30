@@ -1,5 +1,135 @@
 {
     "version": 1,
+    "coverage": {
+        "project": {
+            "percentage": 98.54,
+            "statements": 683,
+            "covered": 673,
+            "max_crap": 17.0,
+            "crap_hotspots": 0
+        },
+        "items": {
+            "Sebb\\CoverageNotes\\Command\\BackfillCommand": {
+                "percentage": 100.0,
+                "statements": 66,
+                "covered": 66,
+                "max_crap": 14.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Command\\CompareCommand": {
+                "percentage": 100.0,
+                "statements": 40,
+                "covered": 40,
+                "max_crap": 13.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Command\\HistoryCommand": {
+                "percentage": 94.0,
+                "statements": 50,
+                "covered": 47,
+                "max_crap": 11.03,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Command\\RecordCommand": {
+                "percentage": 100.0,
+                "statements": 28,
+                "covered": 28,
+                "max_crap": 7.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Coverage\\CloverParser": {
+                "percentage": 96.43,
+                "statements": 56,
+                "covered": 54,
+                "max_crap": 10.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Coverage\\CoverageSummary": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Coverage\\ItemMetrics": {
+                "percentage": 100.0,
+                "statements": 4,
+                "covered": 4,
+                "max_crap": 2.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Diff\\CoverageDiff": {
+                "percentage": 100.0,
+                "statements": 7,
+                "covered": 7,
+                "max_crap": 2.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Diff\\CoverageDiffer": {
+                "percentage": 100.0,
+                "statements": 50,
+                "covered": 50,
+                "max_crap": 11.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Diff\\ItemDiff": {
+                "percentage": 100.0,
+                "statements": 8,
+                "covered": 8,
+                "max_crap": 4.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Git\\GitNotesStorage": {
+                "percentage": 97.35,
+                "statements": 189,
+                "covered": 184,
+                "max_crap": 10.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Git\\HistoryEntry": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Git\\ResolvedBaseline": {
+                "percentage": 100.0,
+                "statements": 1,
+                "covered": 1,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Report\\ConsoleFormatter": {
+                "percentage": 100.0,
+                "statements": 58,
+                "covered": 58,
+                "max_crap": 17.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Report\\JsonFormatter": {
+                "percentage": 100.0,
+                "statements": 2,
+                "covered": 2,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Report\\MarkdownFormatter": {
+                "percentage": 100.0,
+                "statements": 89,
+                "covered": 89,
+                "max_crap": 14.0,
+                "crap_hotspots": 0
+            },
+            "Sebb\\CoverageNotes\\Serializer\\CoverageSerializer": {
+                "percentage": 100.0,
+                "statements": 33,
+                "covered": 33,
+                "max_crap": 1.0,
+                "crap_hotspots": 0
+            }
+        }
+    },
     "complexity": {
         "project": {
             "files": 20,
