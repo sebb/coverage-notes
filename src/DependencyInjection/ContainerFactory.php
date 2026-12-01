@@ -52,12 +52,9 @@ final readonly class ContainerFactory
         ?string $compiledContainerPath = null,
         string $compiledClassName = self::COMPILED_CONTAINER_CLASS,
     ): ContainerInterface {
-        if ($compiledContainerPath !== null) {
-            return self::loadCompiled($compiledContainerPath, $compiledClassName);
-        }
-
-        if (Phar::running() !== '' && is_file(self::defaultCompiledPath())) {
-            return self::loadCompiled(self::defaultCompiledPath(), $compiledClassName);
+        $compiledPath = $compiledContainerPath ?? (Phar::running() !== '' && is_file(self::defaultCompiledPath()) ? self::defaultCompiledPath() : null);
+        if ($compiledPath !== null) {
+            return self::loadCompiled($compiledPath, $compiledClassName);
         }
 
         $builder = self::createBuilder();
@@ -74,16 +71,13 @@ final readonly class ContainerFactory
         $builder->compile();
 
         $dumper = new PhpDumper($builder);
+        /** @var string $dumped */
         $dumped = $dumper->dump([
             'class' => $className,
             'namespace' => self::COMPILED_CONTAINER_NAMESPACE,
             'as_files' => false,
             'debug' => false,
         ]);
-
-        if (!is_string($dumped)) {
-            throw new RuntimeException('Failed to dump compiled DI container as a single PHP file.');
-        }
 
         $path = $targetPath ?? self::defaultCompiledPath();
         $directory = dirname($path);

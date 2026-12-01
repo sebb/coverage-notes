@@ -108,6 +108,36 @@ final class ContainerFactoryTest extends TestCase
         ApplicationFactory::create('1.0.0', $container);
     }
 
+    public function testDumpThrowsWhenTargetDirectoryCannotBeCreated(): void
+    {
+        $regularFile = sys_get_temp_dir() . '/quality-notes-file-' . bin2hex(random_bytes(8));
+        file_put_contents($regularFile, 'not a directory');
+
+        try {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('Failed to create directory');
+
+            ContainerFactory::dump($regularFile . '/nested/container.php');
+        } finally {
+            @unlink($regularFile);
+        }
+    }
+
+    public function testDumpThrowsWhenTargetFileCannotBeWritten(): void
+    {
+        $directory = sys_get_temp_dir() . '/quality-notes-dir-' . bin2hex(random_bytes(8));
+        mkdir($directory, 0777, true);
+
+        try {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('Failed to write compiled container');
+
+            ContainerFactory::dump($directory);
+        } finally {
+            @rmdir($directory);
+        }
+    }
+
     public function testGitNotesStorageFactoryCreatesStorage(): void
     {
         $factory = new GitNotesStorageFactory(QualitySerializer::createDefault());
