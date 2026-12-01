@@ -83,6 +83,8 @@ final readonly class CompareCommand
         ?float $maxTypeCoverageDrop = null,
         #[Option(description: 'Fail (exit code 1) if max CRAP index exceeds this threshold')]
         ?float $maxCrap = null,
+        #[Option(description: 'Highlight newly added files with coverage below this percentage (default: 0, flags 0% files)')]
+        ?float $newFileCoverageThreshold = null,
     ): int {
         $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
@@ -98,6 +100,7 @@ final readonly class CompareCommand
                 $maxComplexityIncrease,
                 $minTypeCoverage,
                 $maxTypeCoverageDrop,
+                $newFileCoverageThreshold,
             );
             $snapshot = $this->snapshotAssembler->collect($clover, $source, $effectiveWorkspace);
         } catch (Throwable $e) {
@@ -120,9 +123,11 @@ final readonly class CompareCommand
             return Command::FAILURE;
         }
 
+        $effectiveNewFileCoverageThreshold = $newFileCoverageThreshold ?? 0.0;
+
         match ($format) {
-            ReportFormat::Console => $this->consoleFormatter->render($qualityDiff, $output),
-            ReportFormat::Markdown => $output->write($this->markdownFormatter->format($qualityDiff)),
+            ReportFormat::Console => $this->consoleFormatter->render($qualityDiff, $output, $effectiveNewFileCoverageThreshold),
+            ReportFormat::Markdown => $output->write($this->markdownFormatter->format($qualityDiff, $effectiveNewFileCoverageThreshold)),
             ReportFormat::Json => $output->write($this->jsonFormatter->format($qualityDiff)),
         };
 
@@ -159,13 +164,18 @@ final readonly class CompareCommand
         ?int $maxComplexityIncrease,
         ?float $minTypeCoverage,
         ?float $maxTypeCoverageDrop,
+        ?float $newFileCoverageThreshold,
     ): void {
+        if ($newFileCoverageThreshold !== null && ($newFileCoverageThreshold < 0.0 || $newFileCoverageThreshold > 100.0)) {
+            throw new InvalidArgumentException('The --new-file-coverage-threshold option must be between 0 and 100.');
+        }
+
         if ($clover === null && $source === []) {
             return;
         }
 
-        if ($clover === null && ($failUnder !== null || $maxDrop !== null || $maxCrap !== null)) {
-            throw new InvalidArgumentException('Coverage quality gates (--fail-under, --max-drop, --max-crap) require --clover.');
+        if ($clover === null && ($failUnder !== null || $maxDrop !== null || $maxCrap !== null || $newFileCoverageThreshold !== null)) {
+            throw new InvalidArgumentException('Coverage options (--fail-under, --max-drop, --max-crap, --new-file-coverage-threshold) require --clover.');
         }
 
         if ($source === [] && ($maxCognitiveComplexity !== null || $maxComplexityIncrease !== null || $minTypeCoverage !== null || $maxTypeCoverageDrop !== null)) {

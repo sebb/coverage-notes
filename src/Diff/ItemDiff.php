@@ -39,4 +39,15 @@ final readonly class ItemDiff
             ? $current->crapHotspots - $baseline->crapHotspots
             : null;
     }
+
+    public function isNewWithLowCoverage(float $threshold = 0.0): bool
+    {
+        if ($this->type !== ItemChangeType::Added || $this->current === null || $this->current->statements <= 0) {
+            return false;
+        }
+
+        return $threshold > 0.0
+            ? $this->current->percentage < $threshold
+            : $this->current->percentage <= 0.0;
+    }
 }

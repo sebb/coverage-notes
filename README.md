@@ -109,6 +109,7 @@ In the default `auto` mode, the action:
 | `min-type-coverage` | `''` | Minimum required overall type coverage percentage |
 | `max-type-coverage-drop` | `''` | Maximum allowed type coverage drop vs baseline |
 | `max-crap` | `''` | Maximum allowed CRAP index for any method |
+| `new-file-coverage-threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage (default: `0`, flags `0%` files) |
 | `ref` | `quality` | Git notes ref namespace (`refs/notes/<ref>`) |
 | `remote` | `origin` | Git remote name |
 | `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
@@ -161,6 +162,7 @@ Options:
 - `--min-type-coverage=PERCENT` — Exit with code `1` if overall type coverage is below this percentage
 - `--max-type-coverage-drop=PERCENT` — Exit with code `1` if type coverage drops by more than this percentage vs baseline
 - `--max-crap=MAX` — Exit with code `1` if max CRAP index exceeds this threshold
+- `--new-file-coverage-threshold=PERCENT` — Highlight newly added files with coverage below this percentage (default: `0`, flags `0%` files)
 
 Example multi-metric Markdown output:
 

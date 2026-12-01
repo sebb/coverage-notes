@@ -16,16 +16,16 @@ use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
 
 final readonly class MarkdownFormatter
 {
-    public function format(QualityDiff $diff): string
+    public function format(QualityDiff $diff, float $newFileCoverageThreshold = 0.0): string
     {
         if ($diff->coverage !== null && $diff->complexity === null && $diff->types === null) {
-            return $this->formatCoverageOnly($diff->coverage);
+            return $this->formatCoverageOnly($diff->coverage, $newFileCoverageThreshold);
         }
 
-        return $this->formatMultiMetric($diff);
+        return $this->formatMultiMetric($diff, $newFileCoverageThreshold);
     }
 
-    private function formatCoverageOnly(CoverageDiff $diff): string
+    private function formatCoverageOnly(CoverageDiff $diff, float $newFileCoverageThreshold = 0.0): string
     {
         $project = $diff->current->project;
         $crapSuffix = $this->formatCrapInlineSuffix(
@@ -75,13 +75,13 @@ final readonly class MarkdownFormatter
 
         if ($diff->changedItems !== []) {
             $lines[] = '';
-            $lines = $this->appendCoverageItemTable($lines, $diff->changedItems);
+            $lines = $this->appendCoverageItemTable($lines, $diff->changedItems, $newFileCoverageThreshold);
         }
 
         return implode("\n", $lines) . "\n";
     }
 
-    private function formatMultiMetric(QualityDiff $diff): string
+    private function formatMultiMetric(QualityDiff $diff, float $newFileCoverageThreshold = 0.0): string
     {
         $lines = [
             '### 📊 Quality Summary',
@@ -93,7 +93,7 @@ final readonly class MarkdownFormatter
         ];
 
         $lines = $this->appendSummaryRows($lines, $diff);
-        $lines = $this->appendCoverageChanges($lines, $diff->coverage);
+        $lines = $this->appendCoverageChanges($lines, $diff->coverage, $newFileCoverageThreshold);
         $lines = $this->appendComplexityChanges($lines, $diff->complexity);
         $lines = $this->appendTypeChanges($lines, $diff->types);
 
@@ -132,7 +132,7 @@ final readonly class MarkdownFormatter
      *
      * @return list<string>
      */
-    private function appendCoverageChanges(array $lines, ?CoverageDiff $diff): array
+    private function appendCoverageChanges(array $lines, ?CoverageDiff $diff, float $newFileCoverageThreshold = 0.0): array
     {
         if ($diff === null || $diff->changedItems === []) {
             return $lines;
@@ -142,7 +142,7 @@ final readonly class MarkdownFormatter
             $lines,
             'Coverage Changes',
             count($diff->changedItems),
-            $this->appendCoverageItemTable([], $diff->changedItems),
+            $this->appendCoverageItemTable([], $diff->changedItems, $newFileCoverageThreshold),
         );
     }
 
@@ -152,13 +152,13 @@ final readonly class MarkdownFormatter
      *
      * @return list<string>
      */
-    private function appendCoverageItemTable(array $lines, array $changedItems): array
+    private function appendCoverageItemTable(array $lines, array $changedItems, float $newFileCoverageThreshold = 0.0): array
     {
         $lines[] = '| Class / File | Coverage | Change | Statements |';
         $lines[] = '| :--- | ---: | :--- | ---: |';
 
-        foreach ($this->sortCoverageItems($changedItems) as $itemDiff) {
-            $lines[] = $this->formatCoverageItemRow($itemDiff);
+        foreach ($this->sortCoverageItems($changedItems, $newFileCoverageThreshold) as $itemDiff) {
+            $lines[] = $this->formatCoverageItemRow($itemDiff, $newFileCoverageThreshold);
         }
 
         return $lines;
@@ -413,13 +413,14 @@ final readonly class MarkdownFormatter
      *
      * @return list<ItemDiff>
      */
-    private function sortCoverageItems(array $items): array
+    private function sortCoverageItems(array $items, float $newFileCoverageThreshold = 0.0): array
     {
         $sorted = array_values($items);
 
         usort(
             $sorted,
-            fn (ItemDiff $a, ItemDiff $b): int => $this->coverageItemSortKey($a) <=> $this->coverageItemSortKey($b),
+            fn (ItemDiff $a, ItemDiff $b): int => $this->coverageItemSortKey($a, $newFileCoverageThreshold)
+                <=> $this->coverageItemSortKey($b, $newFileCoverageThreshold),
         );
 
         return $sorted;
@@ -428,20 +429,22 @@ final readonly class MarkdownFormatter
     /**
      * @return array{int, float, string}
      */
-    private function coverageItemSortKey(ItemDiff $item): array
+    private function coverageItemSortKey(ItemDiff $item, float $newFileCoverageThreshold = 0.0): array
     {
         return match ($item->type) {
-            ItemChangeType::Added => [1, 0.0, $item->name],
-            ItemChangeType::Removed => [4, 0.0, $item->name],
+            ItemChangeType::Added => $item->isNewWithLowCoverage($newFileCoverageThreshold)
+                ? [1, $item->current->percentage ?? 0.0, $item->name]
+                : [2, 0.0, $item->name],
+            ItemChangeType::Removed => [5, 0.0, $item->name],
             ItemChangeType::Modified => match (true) {
                 $item->percentageDelta < 0.0 => [0, $item->percentageDelta, $item->name],
-                $item->percentageDelta > 0.0 => [2, -$item->percentageDelta, $item->name],
-                default => [3, 0.0, $item->name],
+                $item->percentageDelta > 0.0 => [3, -$item->percentageDelta, $item->name],
+                default => [4, 0.0, $item->name],
             },
         };
     }
 
-    private function formatCoverageItemRow(ItemDiff $itemDiff): string
+    private function formatCoverageItemRow(ItemDiff $itemDiff, float $newFileCoverageThreshold = 0.0): string
     {
         $escapedName = str_replace('|', '\|', $itemDiff->name);
 
@@ -461,12 +464,13 @@ final readonly class MarkdownFormatter
         $current = $itemDiff->current;
         $coverageStr = $current !== null ? sprintf('%.2f%%', $current->percentage) : '—';
         $changeStr = $itemDiff->type === ItemChangeType::Added
-            ? '🆕 New'
+            ? ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold) ? '⚠️ **New (low coverage)**' : '🆕 New')
             : $this->formatFloatDeltaBadge($itemDiff->percentageDelta);
 
         if (
             $itemDiff->type === ItemChangeType::Modified
             && $itemDiff->percentageDelta === 0.0
+            && ($itemDiff->statementsDelta !== 0 || $itemDiff->coveredDelta !== 0)
             && $itemDiff->baseline !== null
             && $current !== null
         ) {
@@ -625,6 +629,7 @@ final readonly class MarkdownFormatter
         if (
             $itemDiff->type === ItemChangeType::Modified
             && $itemDiff->percentageDelta === 0.0
+            && ($itemDiff->typedDelta !== 0 || $itemDiff->totalDelta !== 0)
             && $itemDiff->baseline !== null
             && $curr !== null
         ) {

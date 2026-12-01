@@ -55,6 +55,10 @@ inputs:
     description: 'Maximum allowed CRAP index for any method (optional)'
     required: false
     default: ''
+  new-file-coverage-threshold:
+    description: 'Minimum coverage percentage below which newly added files are highlighted as low coverage (default: 0, flags 0% files)'
+    required: false
+    default: ''
   ref:
     description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)'
     required: false
@@ -108,6 +112,7 @@ runs:
         MIN_TYPE_COVERAGE: ${{ inputs.min-type-coverage }}
         MAX_TYPE_COVERAGE_DROP: ${{ inputs.max-type-coverage-drop }}
         MAX_CRAP: ${{ inputs.max-crap }}
+        NEW_FILE_COVERAGE_THRESHOLD: ${{ inputs.new-file-coverage-threshold }}
         PR_COMMENT: ${{ inputs.pr-comment }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         GH_TOKEN: ${{ inputs.github-token }}
@@ -134,6 +139,10 @@ runs:
               ARGS+=(--source="$src_path")
             fi
           done
+        fi
+
+        if [ -n "$NEW_FILE_COVERAGE_THRESHOLD" ]; then
+          ARGS+=(--new-file-coverage-threshold="$NEW_FILE_COVERAGE_THRESHOLD")
         fi
 
         REPORT_FILE="$(mktemp)"

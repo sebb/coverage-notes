@@ -525,6 +525,96 @@ final class RecordAndCompareCommandTest extends TestCase
         }
     }
 
+    public function testCompareNewFileCoverageThresholdHighlightsAndValidates(): void
+    {
+        mkdir($this->git->repoDir . '/src/Service', 0777, true);
+        file_put_contents($this->git->repoDir . '/src/Service/DemoService.php', "<?php\n");
+        $this->git->runGit(['add', 'src/Service/DemoService.php']);
+        $this->git->runGit(['commit', '-m', 'Baseline']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $cloverBase = $this->git->repoDir . '/clover-base.xml';
+        file_put_contents($cloverBase, $this->buildCloverXml(100, 80));
+
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        self::assertSame(Command::SUCCESS, $recordTester->execute([
+            '--clover' => $cloverBase,
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        $this->git->runGit(['checkout', '-b', 'feature/new-low-file']);
+
+        $cloverWithNewFile = $this->git->repoDir . '/clover-new.xml';
+        file_put_contents($cloverWithNewFile, <<<XML
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="{$this->git->repoDir}/src/Service/DemoService.php">
+              <class name="App\\Service\\DemoService" namespace="App\\Service">
+                <metrics statements="100" coveredstatements="80"/>
+              </class>
+              <metrics statements="100" coveredstatements="80"/>
+            </file>
+            <file name="{$this->git->repoDir}/src/Service/NewPartialService.php">
+              <class name="App\\Service\\NewPartialService" namespace="App\\Service">
+                <metrics statements="20" coveredstatements="10"/>
+              </class>
+              <metrics statements="20" coveredstatements="10"/>
+            </file>
+            <metrics statements="120" coveredstatements="90"/>
+          </project>
+        </coverage>
+        XML);
+
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+
+        $markdownExit = $compareTester->execute([
+            '--clover' => $cloverWithNewFile,
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--format' => 'markdown',
+            '--new-file-coverage-threshold' => '80',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $markdownExit);
+        self::assertStringContainsString('⚠️ **New (low coverage)**', $compareTester->getDisplay());
+
+        $consoleExit = $compareTester->execute([
+            '--clover' => $cloverWithNewFile,
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--format' => 'console',
+            '--new-file-coverage-threshold' => '80',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::SUCCESS, $consoleExit);
+        self::assertStringContainsString('NEW (LOW)', $compareTester->getDisplay());
+
+        foreach (['-1', '101'] as $invalidThreshold) {
+            $invalidExit = $compareTester->execute([
+                '--clover' => $cloverWithNewFile,
+                '--base' => 'origin/main',
+                '--workspace' => $this->git->repoDir,
+                '--new-file-coverage-threshold' => $invalidThreshold,
+                '--no-fetch' => true,
+            ]);
+            self::assertSame(Command::FAILURE, $invalidExit);
+            self::assertStringContainsString('must be between 0 and 100', $compareTester->getDisplay());
+        }
+
+        $sourceOnlyExit = $compareTester->execute([
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--new-file-coverage-threshold' => '80',
+            '--no-fetch' => true,
+        ]);
+        self::assertSame(Command::FAILURE, $sourceOnlyExit);
+        self::assertStringContainsString('require --clover', $compareTester->getDisplay());
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML
