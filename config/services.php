@@ -5,8 +5,6 @@ declare(strict_types=1);
 use PhpParser\NodeFinder;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
-use Sebb\QualityNotes\Git\GitNotesStorageFactory;
-use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpClient\HttpClient;
@@ -41,6 +39,4 @@ return static function (ContainerConfigurator $container): void {
         ->factory([service(ParserFactory::class), 'createForNewestSupportedVersion']);
 
     $services->set(NodeFinder::class);
-
-    $services->alias(GitNotesStorageFactoryInterface::class, GitNotesStorageFactory::class);
 };

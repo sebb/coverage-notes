@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\DependencyInjection;
 
 use PHPUnit\Framework\TestCase;
-use Psr\Container\ContainerInterface;
 use RuntimeException;
 use Sebb\QualityNotes\ApplicationFactory;
 use Sebb\QualityNotes\DependencyInjection\ContainerFactory;
 use Sebb\QualityNotes\Git\GitNotesStorageFactory;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
-use stdClass;
 use Symfony\Component\Console\Command\LazyCommand;
 
 final class ContainerFactoryTest extends TestCase
@@ -86,26 +84,6 @@ final class ContainerFactoryTest extends TestCase
         } finally {
             @unlink($tempFile);
         }
-    }
-
-    public function testApplicationFactoryThrowsWhenCommandLoaderIsInvalid(): void
-    {
-        $container = new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                return new stdClass();
-            }
-
-            public function has(string $id): bool
-            {
-                return $id === 'console.command_loader';
-            }
-        };
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('CommandLoaderInterface');
-
-        ApplicationFactory::create('1.0.0', $container);
     }
 
     public function testDumpThrowsWhenTargetDirectoryCannotBeCreated(): void

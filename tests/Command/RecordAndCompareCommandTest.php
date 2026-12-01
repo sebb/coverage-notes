@@ -8,7 +8,6 @@ use PHPUnit\Framework\TestCase;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
-use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
@@ -41,7 +40,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $clover1 = $this->git->repoDir . '/coverage-1.xml';
         file_put_contents($clover1, $this->buildCloverXml(100, 80));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         $exitCode = $recordTester->execute([
             '--clover' => $clover1,
@@ -184,7 +183,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $clover = $this->git->repoDir . '/coverage.xml';
         file_put_contents($clover, $this->buildCloverXml(50, 40));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $recordTester = TestContainerFactory::createCommandTester('record', $storage);
 
         // Missing collector option fails clearly
@@ -273,7 +272,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $clover = $this->git->repoDir . '/coverage.xml';
         file_put_contents($clover, $this->buildCloverXml(10, 8));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         $recordExit = $recordTester->execute([
@@ -308,7 +307,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $this->git->runGit(['commit', '-m', 'Commit 1 v1 coverage']);
         $commit1Sha = $this->git->runGit(['rev-parse', 'HEAD']);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $storage->recordNote(
             new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
             $commit1Sha,
@@ -363,7 +362,7 @@ final class RecordAndCompareCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $recordExit);
-        $recorded = (new GitNotesStorage($this->git->repoDir))->readNote($commit3Sha);
+        $recorded = TestContainerFactory::createStorage($this->git->repoDir)->readNote($commit3Sha);
         self::assertNotNull($recorded?->coverage);
         self::assertSame(85.0, $recorded->coverage->project->percentage);
     }
@@ -391,7 +390,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $cloverBase = $this->git->repoDir . '/clover-base.xml';
         file_put_contents($cloverBase, $this->buildCloverXmlWithCrap(100, 80, 12.0));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         $baseRecordExit = $recordTester->execute([
             '--clover' => $cloverBase,
@@ -487,7 +486,7 @@ final class RecordAndCompareCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $sourceOnlyExit);
-        $featNote = (new GitNotesStorage($this->git->repoDir))->readNote('HEAD');
+        $featNote = TestContainerFactory::createStorage($this->git->repoDir)->readNote('HEAD');
         self::assertNotNull($featNote);
         self::assertNull($featNote->coverage);
         self::assertNotNull($featNote->complexity);
@@ -533,7 +532,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $cloverBase = $this->git->repoDir . '/clover-base.xml';
         file_put_contents($cloverBase, $this->buildCloverXml(100, 80));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         self::assertSame(Command::SUCCESS, $recordTester->execute([
             '--clover' => $cloverBase,
@@ -642,7 +641,7 @@ PHP);
         $baseClover = $this->git->repoDir . '/base-clover.xml';
         file_put_contents($baseClover, $this->buildCloverXmlWithCrap(20, 18, 5.0));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
             '--clover' => $baseClover,
             '--source' => [$sourceFile],
@@ -743,7 +742,7 @@ PHP);
         XML);
 
         $reportPath = $this->git->rootDir . '/outside-report.json';
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $exitCode = $compareTester->execute([
             '--clover' => $outsideClover,

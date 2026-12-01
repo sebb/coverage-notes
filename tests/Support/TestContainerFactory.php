@@ -11,6 +11,7 @@ use Sebb\QualityNotes\Ci\CommentPublisherInterface;
 use Sebb\QualityNotes\DependencyInjection\ContainerFactory;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
+use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\Attribute\AsTaggedItem;
 use Symfony\Component\DependencyInjection\Definition;
@@ -73,5 +74,10 @@ final readonly class TestContainerFactory
         $application = ApplicationFactory::create('test', self::create($overrides));
 
         return new CommandTester($application->find($commandName));
+    }
+
+    public static function createStorage(?string $workingDirectory = null): GitNotesStorage
+    {
+        return new GitNotesStorage(QualitySerializer::createDefault(), $workingDirectory);
     }
 }

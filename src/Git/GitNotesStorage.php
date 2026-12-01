@@ -18,13 +18,10 @@ final readonly class GitNotesStorage
     public const string DEFAULT_NOTES_REF = 'quality';
     public const int DEFAULT_MAX_WALK_BACK = 50;
 
-    private QualitySerializer $serializer;
-
     public function __construct(
+        private QualitySerializer $serializer,
         private ?string $workingDirectory = null,
-        ?QualitySerializer $serializer = null,
     ) {
-        $this->serializer = $serializer ?? QualitySerializer::createDefault();
     }
 
     public function fetchNotes(

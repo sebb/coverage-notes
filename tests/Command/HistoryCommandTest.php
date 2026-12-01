@@ -35,7 +35,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testDisplaysCoverageHistoryAndDeltas(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         // Commit 1: 80%
         $this->commitFile('step1.txt', 'First commit', $storage, new CoverageSummary(new ItemMetrics(100, 80)));
@@ -79,7 +79,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testFailsWhenBranchDoesNotExist(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $tester = TestContainerFactory::createCommandTester('history', $storage);
 
         $exitCode = $tester->execute([
@@ -93,7 +93,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testDisplaysCommitRangeWithBaselineDeltaAndNoDefaultLimit(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         $this->commitFile('c01.txt', 'Base commit 70', $storage, new CoverageSummary(new ItemMetrics(100, 70)));
         $this->git->runGit(['tag', '-a', 'v0.1.0', '-m', 'Release v0.1.0']);
@@ -179,7 +179,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testComputesTrueAncestryDeltasForSymmetricDifference(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         $this->commitFile('base.txt', 'Base commit', $storage, new CoverageSummary(new ItemMetrics(100, 50)), '2026-01-01T00:00:00Z');
 
@@ -209,7 +209,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testFollowsFirstParentAcrossMerges(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         $this->commitFile('base.txt', 'Base commit', $storage, new CoverageSummary(new ItemMetrics(100, 50)), '2026-01-01T00:00:00Z');
         $this->commitFile('c1.txt', 'Main c1', $storage, new CoverageSummary(new ItemMetrics(100, 55)), '2026-01-02T00:00:00Z');
@@ -252,7 +252,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testWalkBackCutoffRendersDashBeyondFiftyCommits(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         $this->commitFile('root.txt', 'Root base', $storage, new CoverageSummary(new ItemMetrics(100, 50)));
 
@@ -288,7 +288,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testHandlesEmptyCommitRangePositionalSingleRefAndInvalidArguments(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         for ($i = 1; $i <= 12; ++$i) {
             $this->commitFile(
@@ -338,7 +338,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testDisplaysMultiMetricColumnsAndIndependentSectionWalkBack(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         $complexity = static fn (int $cogMax, float $cogAvg): ComplexitySummary => new ComplexitySummary(
             new ComplexityProjectMetrics(
@@ -406,7 +406,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testDisplaysDefaultCoverageColumnsWhenNoCommitsHaveNotes(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $this->commitFile('plain.txt', 'Commit without note', $storage, null);
 
         $tester = TestContainerFactory::createCommandTester('history', $storage);

@@ -15,6 +15,6 @@ final readonly class GitNotesStorageFactory implements GitNotesStorageFactoryInt
 
     public function create(?string $workingDirectory = null): GitNotesStorage
     {
-        return new GitNotesStorage($workingDirectory, $this->serializer);
+        return new GitNotesStorage($this->serializer, $workingDirectory);
     }
 }

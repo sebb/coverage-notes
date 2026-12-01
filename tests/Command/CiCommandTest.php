@@ -94,7 +94,7 @@ final class CiCommandTest extends TestCase
         $baseClover = $this->git->repoDir . '/base-coverage.xml';
         file_put_contents($baseClover, $this->buildCloverXml(100, 80));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         self::assertSame(Command::SUCCESS, $recordTester->execute([
             '--clover' => $baseClover,
@@ -134,7 +134,7 @@ final class CiCommandTest extends TestCase
             'GITLAB_TOKEN' => 'glpat-mr-token',
         ]);
 
-        $ciStorage = new GitNotesStorage($mrClone);
+        $ciStorage = TestContainerFactory::createStorage($mrClone);
         $ciTester = TestContainerFactory::createCommandTester('ci', $ciStorage, [
             CiHttpClient::class => $http,
         ]);
@@ -166,7 +166,7 @@ final class CiCommandTest extends TestCase
 
         $baseClover = $this->git->repoDir . '/base-coverage.xml';
         file_put_contents($baseClover, $this->buildCloverXml(100, 90));
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
             '--clover' => $baseClover,
             '--source' => [$this->git->repoDir . '/Sample.php'],
@@ -217,7 +217,7 @@ final class CiCommandTest extends TestCase
         file_put_contents($clover, $this->buildCloverXml(10, 10));
 
         $reportPath = $this->git->rootDir . '/record-mode-report.json';
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
         $exitCode = $ciTester->execute([
             '--clover' => $clover,
@@ -259,7 +259,7 @@ final class CiCommandTest extends TestCase
         XML);
 
         $reportPath = $this->git->rootDir . '/outside-ci-report.json';
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
         $exitCode = $ciTester->execute([
             '--clover' => $outsideClover,
@@ -283,7 +283,7 @@ final class CiCommandTest extends TestCase
 
         $clover1 = $this->git->repoDir . '/cov1.xml';
         file_put_contents($clover1, $this->buildCloverXml(100, 80));
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         self::assertSame(Command::SUCCESS, $recordTester->execute([
             '--clover' => $clover1,
@@ -315,7 +315,7 @@ final class CiCommandTest extends TestCase
             'GIT_CONFIG_SYSTEM' => '/dev/null',
         ]);
 
-        $ciStorage = new GitNotesStorage($ciClone);
+        $ciStorage = TestContainerFactory::createStorage($ciClone);
         $ciTester = TestContainerFactory::createCommandTester('ci', $ciStorage);
         $exitCode = $ciTester->execute([
             '--clover' => $clover2,
@@ -350,7 +350,7 @@ final class CiCommandTest extends TestCase
 
         $clover1 = $this->git->repoDir . '/cov1.xml';
         file_put_contents($clover1, $this->buildCloverXml(100, 90));
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
             '--clover' => $clover1,
             '--workspace' => $this->git->repoDir,
@@ -419,7 +419,7 @@ final class CiCommandTest extends TestCase
             'GH_TOKEN' => 'ghp-token',
         ]);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $ciTester = TestContainerFactory::createCommandTester('ci', $storage, [
             CiHttpClient::class => $http,
         ]);
@@ -449,7 +449,7 @@ final class CiCommandTest extends TestCase
 
         $clover = $this->git->repoDir . '/cov.xml';
         file_put_contents($clover, $this->buildCloverXml(100, 88));
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         // GitLab missing token -> <comment>Warning: ...</comment>
         $this->setEnv([
@@ -550,7 +550,7 @@ final class CiCommandTest extends TestCase
 
         $clover = $this->git->repoDir . '/cov.xml';
         file_put_contents($clover, $this->buildCloverXml(100, 91));
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
 

@@ -9,7 +9,6 @@ use RuntimeException;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
-use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
 use Sebb\QualityNotes\Tests\Support\TestContainerFactory;
@@ -70,8 +69,8 @@ final class BackfillCommandTest extends TestCase
     public function testBackfillsFromSubdirectoryTracksClassChangesAndHandlesErrors(): void
     {
         $subDir = $this->git->repoDir . '/src/Sub';
-        $subDirStorage = new GitNotesStorage($subDir);
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $subDirStorage = TestContainerFactory::createStorage($subDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         // Commit 1: fails the test command without generating coverage.xml
         file_put_contents($this->git->repoDir . '/state.txt', 'fail');
@@ -202,16 +201,16 @@ final class BackfillCommandTest extends TestCase
 
         // Verify pushed notes exist in remote by deleting local ref and fetching from origin
         $this->git->runGit(['update-ref', '-d', 'refs/notes/quality']);
-        $freshStorage = new GitNotesStorage($this->git->repoDir);
+        $freshStorage = TestContainerFactory::createStorage($this->git->repoDir);
         self::assertNull($freshStorage->readNote($calc50Sha));
         $freshStorage->fetchNotes();
-        $fetchedNote = (new GitNotesStorage($this->git->repoDir))->readNote($calc50Sha);
+        $fetchedNote = TestContainerFactory::createStorage($this->git->repoDir)->readNote($calc50Sha);
         self::assertNotNull($fetchedNote?->coverage);
         self::assertSame(50.0, $fetchedNote->coverage->project->percentage);
 
         // Corrupted/non-JSON note is treated as missing by readNote() and overwritten by backfill
         $this->git->runGit(['notes', '--ref=quality', 'add', '-f', '-m', 'corrupted-json', $calc50Sha]);
-        self::assertNull((new GitNotesStorage($this->git->repoDir))->readNote($calc50Sha));
+        self::assertNull(TestContainerFactory::createStorage($this->git->repoDir)->readNote($calc50Sha));
         $repairExit = $tester->execute([
             '--limit' => '2',
             '--branch' => 'main',
@@ -219,7 +218,7 @@ final class BackfillCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $repairExit);
-        $repairedNote = (new GitNotesStorage($this->git->repoDir))->readNote($calc50Sha);
+        $repairedNote = TestContainerFactory::createStorage($this->git->repoDir)->readNote($calc50Sha);
         self::assertNotNull($repairedNote?->coverage);
         self::assertSame(50.0, $repairedNote->coverage->project->percentage);
 
@@ -232,7 +231,7 @@ final class BackfillCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $forceExit);
-        $recomputedNote = (new GitNotesStorage($this->git->repoDir))->readNote($calc100Sha);
+        $recomputedNote = TestContainerFactory::createStorage($this->git->repoDir)->readNote($calc100Sha);
         self::assertNotNull($recomputedNote?->coverage);
         self::assertSame(100.0, $recomputedNote->coverage->project->percentage);
         self::assertSame(100.0, $recomputedNote->coverage->items['App\Service\Calculator']->percentage);
@@ -253,7 +252,7 @@ final class BackfillCommandTest extends TestCase
 
     public function testAbortsWhenFetchFailsAndHandlesInvalidBranchAndWorktreeErrors(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $tester = TestContainerFactory::createCommandTester('backfill', $storage);
 
         // Fetch failure against nonexistent remote aborts before inspecting history
@@ -274,7 +273,7 @@ final class BackfillCommandTest extends TestCase
         // Non-git directory falls back cleanly in getRepositoryRoot() and removeWorktree() cleans up orphan directories
         $nonGitDir = $this->git->rootDir . '/non-git';
         mkdir($nonGitDir, 0777, true);
-        self::assertSame($nonGitDir, (new GitNotesStorage($nonGitDir))->getRepositoryRoot());
+        self::assertSame($nonGitDir, TestContainerFactory::createStorage($nonGitDir)->getRepositoryRoot());
         $storage->removeWorktree($nonGitDir);
         self::assertDirectoryDoesNotExist($nonGitDir);
 
@@ -289,7 +288,7 @@ final class BackfillCommandTest extends TestCase
 
     public function testBackfillsCommitRangeWithoutDefaultLimitAndHandlesEmptyRangeAndConflicts(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         file_put_contents($this->git->repoDir . '/range-file.txt', "base\n");
         $this->git->runGit(['add', 'range-file.txt']);
@@ -388,7 +387,7 @@ final class BackfillCommandTest extends TestCase
 
     public function testFastAstOnlyBackfillPopulatesComplexityAndTypesWithoutRunningTests(): void
     {
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         // Remove vendor/ to confirm AST-only backfill does not require PHPUnit or Composer dependencies
         (new Process(['rm', '-rf', $this->git->repoDir . '/vendor']))->mustRun();
