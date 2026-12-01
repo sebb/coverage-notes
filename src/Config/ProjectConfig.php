@@ -17,6 +17,7 @@ final readonly class ProjectConfig
      */
     public function __construct(
         public ?string $clover = null,
+        public ?string $cloverRoot = null,
         public ?array $source = null,
         public ?string $ref = null,
         public ?string $remote = null,
@@ -32,6 +33,11 @@ final readonly class ProjectConfig
     public function resolveClover(?string $cliClover): ?string
     {
         return $cliClover ?? $this->resolveRelativeToBase($this->clover);
+    }
+
+    public function resolveCloverRoot(?string $cliCloverRoot): ?string
+    {
+        return $cliCloverRoot ?? $this->cloverRoot;
     }
 
     public function resolveBackfillClover(?string $cliClover): string

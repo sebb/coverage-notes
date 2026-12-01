@@ -18,6 +18,7 @@ final readonly class ProjectConfigLoader
     private const array ALLOWED_TOP_LEVEL_KEYS = [
         '$schema',
         'clover',
+        'cloverRoot',
         'source',
         'ref',
         'remote',
@@ -73,6 +74,7 @@ final readonly class ProjectConfigLoader
 
         return new ProjectConfig(
             clover: $this->parseNullableString($data['clover'] ?? null, 'clover', $configPath),
+            cloverRoot: $this->parseNullableString($data['cloverRoot'] ?? null, 'cloverRoot', $configPath),
             source: $this->parseSource($data['source'] ?? null, $configPath),
             ref: $this->parseNullableString($data['ref'] ?? null, 'ref', $configPath),
             remote: $this->parseNullableString($data['remote'] ?? null, 'remote', $configPath),

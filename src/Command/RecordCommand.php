@@ -41,6 +41,8 @@ final readonly class RecordCommand
         string $commit = 'HEAD',
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
+        #[Option(description: 'Root path prefix to strip from Clover XML file paths (defaults to --workspace)')]
+        ?string $cloverRoot = null,
         #[Option(description: 'Path to a quality-notes JSON configuration file')]
         ?string $config = null,
         #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
@@ -60,10 +62,11 @@ final readonly class RecordCommand
         try {
             $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
+            $effectiveCloverRoot = $projectConfig->resolveCloverRoot($cloverRoot);
             $effectiveSource = $projectConfig->resolveSource($source);
             $effectiveRef = $projectConfig->resolveRef($ref);
             $effectiveRemote = $projectConfig->resolveRemote($remote);
-            $snapshot = $this->snapshotAssembler->collect($effectiveClover, $effectiveSource, $effectiveWorkspace);
+            $snapshot = $this->snapshotAssembler->collect($effectiveClover, $effectiveSource, $effectiveWorkspace, $effectiveCloverRoot);
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 

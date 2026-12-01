@@ -19,13 +19,13 @@ final readonly class SnapshotAssembler
     /**
      * @param list<string> $source
      */
-    public function collect(?string $clover, array $source, ?string $workspace = null): QualitySnapshot
+    public function collect(?string $clover, array $source, ?string $workspace = null, ?string $cloverRoot = null): QualitySnapshot
     {
         if ($clover === null && $source === []) {
             throw new InvalidArgumentException('No metric inputs provided. Specify at least one collector option (e.g. --clover=coverage.xml or --source=src).');
         }
 
-        $coverage = $clover !== null ? $this->parser->parseFile($clover, $workspace) : null;
+        $coverage = $clover !== null ? $this->parser->parseFile($clover, $cloverRoot ?? $workspace) : null;
         $analysis = $source !== [] ? $this->sourceAnalyzer->analyze($source, $workspace) : null;
         $metadata = ($analysis->metadata ?? new SourceMetadata())
             ->merge($coverage->metadata ?? new SourceMetadata());

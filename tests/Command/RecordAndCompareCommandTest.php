@@ -887,6 +887,80 @@ PHP);
         }
     }
 
+    public function testRecordAndCompareStripForeignCloverRootForGitLabCodeQuality(): void
+    {
+        mkdir($this->git->repoDir . '/src', 0777, true);
+        file_put_contents($this->git->repoDir . '/src/helpers.php', "<?php\nfunction helper(): int { return 1; }\n");
+        $this->git->runGit(['add', 'src/helpers.php']);
+        $this->git->runGit(['commit', '-m', 'Add helpers']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->rootDir . '/foreign-base.xml';
+        file_put_contents($baseClover, <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/app/src/helpers.php">
+              <line num="2" type="method" name="helper" complexity="1" crap="1.0" count="1"/>
+              <metrics statements="10" coveredstatements="10"/>
+            </file>
+            <metrics statements="10" coveredstatements="10"/>
+          </project>
+        </coverage>
+        XML);
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
+            '--clover' => $baseClover,
+            '--source' => ['src'],
+            '--workspace' => $this->git->repoDir,
+            '--clover-root' => '/app',
+            '--push' => true,
+        ]));
+        $recorded = $storage->readNote('HEAD');
+        self::assertNotNull($recorded?->coverage);
+        self::assertArrayHasKey('src/helpers.php', $recorded->coverage->items);
+
+        $this->git->runGit(['checkout', '-b', 'feat/foreign-clover']);
+        $headClover = $this->git->rootDir . '/foreign-head.xml';
+        file_put_contents($headClover, <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/app/src/helpers.php">
+              <line num="2" type="method" name="helper" complexity="6" crap="42.0" count="0"/>
+              <metrics statements="10" coveredstatements="5"/>
+            </file>
+            <metrics statements="10" coveredstatements="5"/>
+          </project>
+        </coverage>
+        XML);
+
+        file_put_contents($this->git->repoDir . '/quality-notes.json', json_encode([
+            'cloverRoot' => '/app',
+            'source' => ['src'],
+            'baseBranch' => 'main',
+        ], JSON_THROW_ON_ERROR));
+
+        $reportPath = $this->git->rootDir . '/foreign-gl.json';
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
+        $exitCode = $compareTester->execute([
+            '--clover' => $headClover,
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertSame('', $compareTester->getErrorOutput());
+        /** @var list<array{location: array{path: string}}> $decoded */
+        $decoded = json_decode((string) file_get_contents($reportPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotEmpty($decoded);
+        foreach ($decoded as $finding) {
+            self::assertSame('src/helpers.php', $finding['location']['path']);
+        }
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML

@@ -99,6 +99,7 @@ In the default `auto` mode, the action:
 | :--- | :--- | :--- |
 | `mode` | `auto` | `auto`, `compare`, or `record` |
 | `clover-file` | `''` | Path to the Clover XML coverage report (optional) |
+| `clover-root` | `''` | Root path prefix to strip from Clover XML file paths (defaults to current working directory) |
 | `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
 | `config` | `''` | Path to a `quality-notes.json` configuration file (optional) |
 | `base-branch` | `''` | Base branch name override (auto-detected from PR base or repository default branch) |
@@ -124,11 +125,12 @@ Place an optional `quality-notes.json` file at your Git repository root (or pass
 Discovery & path resolution:
 - When `--config` is omitted, all commands auto-discover `quality-notes.json` at the Git repository root (falling back to `--workspace` / current working directory outside a Git repo).
 - When a relative `--config=PATH` is passed, the current working directory is checked first, then the repository root.
-- Relative `clover`, `source`, `gitlabCodequality`, and `markdownOut` paths resolve against the directory containing the configuration file (`backfill` keeps `clover` worktree-relative).
+- Relative `clover`, `source`, `gitlabCodequality`, and `markdownOut` paths resolve against the directory containing the configuration file (`backfill` keeps `clover` worktree-relative, and `cloverRoot` is a raw path prefix stripped from Clover `<file name="...">` paths).
 
 ```json
 {
   "clover": "coverage.xml",
+  "cloverRoot": "/app",
   "source": ["src"],
   "baseBranch": "main",
   "strategy": "merge-base",
@@ -164,6 +166,7 @@ Options:
 - `--source=SOURCE` — PHP source file or directory to analyze for complexity and type coverage (repeatable)
 - `-c, --commit=COMMIT` — Target commit ref to annotate (default: `HEAD`)
 - `-w, --workspace=WORKSPACE` — Root path to strip from relative file paths (default: current working directory)
+- `--clover-root=PATH` — Root path prefix to strip from Clover XML file paths (defaults to `--workspace`)
 - `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
@@ -185,6 +188,7 @@ Options:
 - `-b, --base=BASE` — Base branch or commit reference (default: `origin/main`)
 - `-s, --strategy=STRATEGY` — `merge-base` (default) or `direct`
 - `-w, --workspace=WORKSPACE` — Workspace root path (default: current working directory)
+- `--clover-root=PATH` — Root path prefix to strip from Clover XML file paths (defaults to `--workspace`)
 - `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
@@ -287,6 +291,7 @@ Options:
 - `-b, --base-branch=BRANCH` — Base branch name override (defaults to `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` / `CI_DEFAULT_BRANCH` on GitLab, `GITHUB_BASE_REF` / `main` on GitHub)
 - `-s, --strategy=STRATEGY` — `merge-base` (default) or `direct`
 - `-w, --workspace=WORKSPACE` — Workspace root path (default: current working directory)
+- `--clover-root=PATH` — Root path prefix to strip from Clover XML file paths (defaults to `--workspace`)
 - `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
@@ -331,7 +336,7 @@ test:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
-> **Note:** GitLab Code Quality requires repository-relative `location.path` values. If PHPUnit/Clover ran in a different directory than the CI checkout (for example `/app` vs `/builds/...`), pass `--workspace` matching that path root so Clover file prefixes strip cleanly; findings whose paths remain non-repository-relative are skipped with a warning on stderr.
+> **Note:** GitLab Code Quality requires repository-relative `location.path` values. If PHPUnit/Clover ran in a different directory than the CI checkout (for example `/app` vs `/builds/...`), pass `--clover-root=/app` (or set `"cloverRoot": "/app"` in `quality-notes.json`) so Clover file prefixes strip cleanly while `--workspace` stays on the Git checkout; findings whose paths remain non-repository-relative are skipped with a warning on stderr.
 
 ## License
 

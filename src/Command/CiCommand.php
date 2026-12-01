@@ -77,6 +77,8 @@ final readonly class CiCommand
         ?BaselineResolutionStrategy $strategy = null,
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
+        #[Option(description: 'Root path prefix to strip from Clover XML file paths (defaults to --workspace)')]
+        ?string $cloverRoot = null,
         #[Option(description: 'Path to a quality-notes JSON configuration file')]
         ?string $config = null,
         #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
@@ -121,6 +123,7 @@ final readonly class CiCommand
             }
             $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
+            $effectiveCloverRoot = $projectConfig->resolveCloverRoot($cloverRoot);
             $effectiveSource = $projectConfig->resolveSource($source);
             $effectiveRemote = $projectConfig->resolveRemote($remote);
             $effectiveBaseBranch = $projectConfig->resolveBaseBranch($baseBranch);
@@ -141,7 +144,7 @@ final readonly class CiCommand
             if ($shouldCompare) {
                 $gates->validate($effectiveClover !== null, $effectiveSource !== []);
             }
-            $snapshot = $this->snapshotAssembler->collect($effectiveClover, $effectiveSource, $effectiveWorkspace);
+            $snapshot = $this->snapshotAssembler->collect($effectiveClover, $effectiveSource, $effectiveWorkspace, $effectiveCloverRoot);
         } catch (Throwable $e) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
@@ -244,7 +247,7 @@ final readonly class CiCommand
             );
             if ($report->skippedNonRelativePaths > 0) {
                 $errorOutput->writeln(sprintf(
-                    '<comment>Warning: Skipped %d GitLab Code Quality finding(s) with non-repository-relative paths (check --workspace or Clover path prefixes).</comment>',
+                    '<comment>Warning: Skipped %d GitLab Code Quality finding(s) with non-repository-relative paths (check --workspace or --clover-root).</comment>',
                     $report->skippedNonRelativePaths,
                 ));
             }
