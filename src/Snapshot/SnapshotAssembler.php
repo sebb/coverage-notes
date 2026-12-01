@@ -27,11 +27,14 @@ final readonly class SnapshotAssembler
 
         $coverage = $clover !== null ? $this->parser->parseFile($clover, $workspace) : null;
         $analysis = $source !== [] ? $this->sourceAnalyzer->analyze($source, $workspace) : null;
+        $metadata = ($analysis->metadata ?? new SourceMetadata())
+            ->merge($coverage->metadata ?? new SourceMetadata());
 
         return new QualitySnapshot(
             coverage: $coverage,
             complexity: $analysis?->complexity,
             types: $analysis?->types,
+            metadata: $metadata,
         );
     }
 }

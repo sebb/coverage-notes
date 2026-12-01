@@ -163,6 +163,7 @@ Options:
 - `--max-type-coverage-drop=PERCENT` — Exit with code `1` if type coverage drops by more than this percentage vs baseline
 - `--max-crap=MAX` — Exit with code `1` if max CRAP index exceeds this threshold
 - `--new-file-coverage-threshold=PERCENT` — Highlight newly added files with coverage below this percentage (default: `0`, flags `0%` files)
+- `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file
 
 Example multi-metric Markdown output:
 
@@ -255,6 +256,7 @@ Options:
 - `-p, --push` / `--no-push` — Push recorded quality notes back to the remote (default: `--push`)
 - `--comment` — Post or update a sticky quality report comment on pull/merge requests
 - `--markdown-out=PATH` — Write the generated Markdown report to a file
+- `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file
 - Quality gates: `--fail-under`, `--max-drop`, `--max-cognitive-complexity`, `--max-complexity-increase`, `--min-type-coverage`, `--max-type-coverage-drop`, `--max-crap`, and `--new-file-coverage-threshold`
 
 Provider environment variables:
@@ -265,8 +267,8 @@ Provider environment variables:
 
 1. Set `GIT_DEPTH: 0` so Git history is available for `git merge-base` and baseline lookup.
 2. Allow CI to push `refs/notes/quality` on your default branch:
-   - **GitLab 17.2+ (`CI_JOB_TOKEN`):** Enable **Settings ➔ CI/CD ➔ Job token permissions ➔ Allow Git push requests to the repository** (no extra token needed).
-   - **Project Access Token (`GITLAB_TOKEN`):** Required if you want sticky Merge Request comments (`--comment`, `api` scope) or note pushes on older GitLab (`Maintainer` + `write_repository` scope), stored as a masked CI/CD variable.
+   - **GitLab 17.2+ (`CI_JOB_TOKEN`):** Enable **Settings ➔ CI/CD ➔ Job token permissions ➔ Allow Git push requests to the repository** (no extra token needed for pushing notes or rendering MR Code Quality widgets via `artifacts:reports:codequality`).
+   - **Project Access Token (`GITLAB_TOKEN`):** Optional; only needed if you also want sticky Merge Request comments (`--comment`, `api` scope) or note pushes on older GitLab (`Maintainer` + `write_repository` scope), stored as a masked CI/CD variable.
 
 ```yaml
 test:
@@ -281,11 +283,17 @@ test:
     - chmod +x /usr/local/bin/quality-notes
   script:
     - vendor/bin/phpunit --coverage-clover=coverage.xml
-    - quality-notes ci --clover=coverage.xml --source=src --max-drop=0 --comment
+    - quality-notes ci --clover=coverage.xml --source=src --max-drop=0 --gitlab-codequality=gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
+
+> **Note:** GitLab Code Quality requires repository-relative `location.path` values. If PHPUnit/Clover ran in a different directory than the CI checkout (for example `/app` vs `/builds/...`), pass `--workspace` matching that path root so Clover file prefixes strip cleanly; findings whose paths remain non-repository-relative are skipped with a warning on stderr.
 
 ## License
 

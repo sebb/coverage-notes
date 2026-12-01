@@ -18,6 +18,9 @@ use PhpToken;
 use RuntimeException;
 use Sebb\QualityNotes\Complexity\ComplexityItemMetrics;
 use Sebb\QualityNotes\Complexity\ComplexitySummary;
+use Sebb\QualityNotes\Snapshot\ItemLocation;
+use Sebb\QualityNotes\Snapshot\MethodHotspot;
+use Sebb\QualityNotes\Snapshot\SourceMetadata;
 use Sebb\QualityNotes\Types\TypeBucket;
 use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
@@ -59,6 +62,10 @@ final readonly class SourceAnalyzer
         $complexityAccum = [];
         /** @var array<string, TypeBucket> $typeItems */
         $typeItems = [];
+        /** @var array<string, ItemLocation> $itemLocations */
+        $itemLocations = [];
+        /** @var list<MethodHotspot> $cognitiveHotspots */
+        $cognitiveHotspots = [];
         $projectTypes = TypeCoverageMetrics::empty();
 
         foreach ($files as $filePath) {
@@ -72,10 +79,14 @@ final readonly class SourceAnalyzer
             ));
             $classCount += count($namedClasses);
 
-            $key = $this->resolveItemKey($filePath, $namedClasses, $normalizedRoot);
+            $relativePath = $this->resolveRelativePath($filePath, $normalizedRoot);
+            $key = $this->resolveItemKey($namedClasses, $relativePath);
+            $classStartLine = count($namedClasses) === 1 ? max(1, $namedClasses[0]->getStartLine()) : 1;
+            $itemLocations[$key] ??= new ItemLocation($relativePath, $classStartLine);
 
-            $fileAcc = $this->analyzeFileComplexity($ast, $this->countNcloc($code));
+            [$fileAcc, $fileHotspots] = $this->analyzeFileComplexity($ast, $this->countNcloc($code), $key, $relativePath);
             $projectAcc = $projectAcc->add($fileAcc);
+            array_push($cognitiveHotspots, ...$fileHotspots);
 
             if ($fileAcc->methods > 0 || $fileAcc->ncloc > 0) {
                 $complexityAccum[$key] = ($complexityAccum[$key] ?? new ComplexityAccumulator())->add($fileAcc);
@@ -105,6 +116,10 @@ final readonly class SourceAnalyzer
                 project: $projectTypes,
                 items: $typeItems,
             ),
+            metadata: new SourceMetadata(
+                itemLocations: $itemLocations,
+                cognitiveHotspots: $cognitiveHotspots,
+            ),
         );
     }
 
@@ -120,29 +135,50 @@ final readonly class SourceAnalyzer
 
     /**
      * @param list<Stmt> $ast
+     *
+     * @return array{ComplexityAccumulator, list<MethodHotspot>}
      */
-    private function analyzeFileComplexity(array $ast, int $ncloc): ComplexityAccumulator
+    private function analyzeFileComplexity(array $ast, int $ncloc, string $itemKey, string $relativePath): array
     {
         $acc = new ComplexityAccumulator(ncloc: $ncloc);
+        $hotspots = [];
 
         foreach ($this->nodeFinder->findInstanceOf($ast, ClassMethod::class) as $method) {
             if ($method->stmts !== null) {
-                $acc = $acc->withCallable(
-                    $this->cyclomaticCalculator->calculateMethod($method->stmts),
-                    $this->cognitiveCalculator->calculateMethod($method->stmts, $method->name->toString(), isMethod: true),
-                );
+                $cyclomatic = $this->cyclomaticCalculator->calculateMethod($method->stmts);
+                $cognitive = $this->cognitiveCalculator->calculateMethod($method->stmts, $method->name->toString(), isMethod: true);
+                $acc = $acc->withCallable($cyclomatic, $cognitive);
+
+                if ($cognitive > ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD) {
+                    $hotspots[] = new MethodHotspot(
+                        itemKey: $itemKey,
+                        methodName: $method->name->toString(),
+                        path: $relativePath,
+                        line: max(1, $method->getStartLine()),
+                        value: (float) $cognitive,
+                    );
+                }
             }
         }
 
         foreach ($this->nodeFinder->findInstanceOf($ast, Function_::class) as $function) {
             $name = $function->namespacedName?->toString() ?? $function->name->toString();
-            $acc = $acc->withCallable(
-                $this->cyclomaticCalculator->calculateMethod($function->stmts),
-                $this->cognitiveCalculator->calculateMethod($function->stmts, $name, isMethod: false),
-            );
+            $cyclomatic = $this->cyclomaticCalculator->calculateMethod($function->stmts);
+            $cognitive = $this->cognitiveCalculator->calculateMethod($function->stmts, $name, isMethod: false);
+            $acc = $acc->withCallable($cyclomatic, $cognitive);
+
+            if ($cognitive > ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD) {
+                $hotspots[] = new MethodHotspot(
+                    itemKey: $itemKey,
+                    methodName: $name,
+                    path: $relativePath,
+                    line: max(1, $function->getStartLine()),
+                    value: (float) $cognitive,
+                );
+            }
         }
 
-        return $acc;
+        return [$acc, $hotspots];
     }
 
     /**
@@ -263,7 +299,7 @@ final readonly class SourceAnalyzer
     /**
      * @param list<ClassLike> $namedClasses
      */
-    private function resolveItemKey(string $filePath, array $namedClasses, ?string $normalizedRoot): string
+    private function resolveItemKey(array $namedClasses, string $relativePath): string
     {
         if (count($namedClasses) === 1) {
             $classNode = $namedClasses[0];
@@ -273,6 +309,11 @@ final readonly class SourceAnalyzer
             }
         }
 
+        return $relativePath;
+    }
+
+    private function resolveRelativePath(string $filePath, ?string $normalizedRoot): string
+    {
         $normalizedPath = str_replace('\\', '/', $filePath);
         if ($normalizedRoot !== null) {
             $realRoot = realpath(rtrim($normalizedRoot, '/'));

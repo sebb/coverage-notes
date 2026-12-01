@@ -615,6 +615,154 @@ final class RecordAndCompareCommandTest extends TestCase
         self::assertStringContainsString('require --clover', $compareTester->getDisplay());
     }
 
+    public function testCompareExportsGitLabCodeQualityReportEvenWhenGateFails(): void
+    {
+        mkdir($this->git->repoDir . '/src', 0777, true);
+        $sourceFile = $this->git->repoDir . '/src/Worker.php';
+        file_put_contents($sourceFile, <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App;
+final class Worker {
+    public function run(int $a, int $b, int $c, int $d): int {
+        if ($a > 0) {
+            if ($b > 0) {
+                if ($c > 0) {
+                    if ($d > 0) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        return $a + $b + $c + $d;
+    }
+}
+PHP);
+        $this->git->runGit(['add', 'src/Worker.php']);
+        $this->git->runGit(['commit', '-m', 'Add Worker']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/base-clover.xml';
+        file_put_contents($baseClover, $this->buildCloverXmlWithCrap(20, 18, 5.0));
+
+        $storage = new GitNotesStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+            '--clover' => $baseClover,
+            '--source' => [$sourceFile],
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        // Feature branch drops coverage and introduces CRAP hotspot > 30
+        $this->git->runGit(['checkout', '-b', 'feat/crap-drop']);
+        $headClover = $this->git->repoDir . '/head-clover.xml';
+        file_put_contents($headClover, $this->buildCloverXmlWithCrap(20, 10, 42.5));
+
+        $reportPath = $this->git->rootDir . '/gl/gl-code-quality-report.json';
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $exitCode = $compareTester->execute([
+            '--clover' => $headClover,
+            '--source' => [$sourceFile],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--max-drop' => '0',
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        self::assertFileExists($reportPath);
+
+        /** @var list<array{location: array{path: string}}> $decoded */
+        $decoded = json_decode((string) file_get_contents($reportPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotEmpty($decoded);
+        self::assertSame('src/Worker.php', $decoded[0]['location']['path']);
+
+        // Write failure returns Command::FAILURE cleanly
+        $writeFailExit = $compareTester->execute([
+            '--clover' => $headClover,
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $this->git->rootDir,
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $writeFailExit);
+        self::assertStringContainsString('Failed to write GitLab Code Quality report', $compareTester->getErrorOutput());
+    }
+
+    public function testCompareSkipsOutOfWorkspaceFilesInGitLabCodeQualityReport(): void
+    {
+        file_put_contents($this->git->repoDir . '/README.md', "# Demo\n");
+        $this->git->runGit(['add', 'README.md']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $outsideDir = $this->git->rootDir . '/outside';
+        mkdir($outsideDir, 0777, true);
+        $outsideFile = $outsideDir . '/Outside.php';
+        file_put_contents($outsideFile, <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+final class Outside
+{
+    public function complex(int $a, int $b, int $c, int $d, int $e): int
+    {
+        if ($a > 0) {
+            if ($b > 0) {
+                if ($c > 0) {
+                    if ($d > 0) {
+                        if ($e > 0) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        return 0;
+    }
+}
+PHP);
+
+        $outsideClover = $this->git->rootDir . '/outside-clover.xml';
+        file_put_contents($outsideClover, <<<XML
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="{$outsideFile}">
+              <class name="App\\Outside" namespace="App">
+                <metrics statements="10" coveredstatements="0"/>
+              </class>
+              <line num="9" type="method" name="complex" complexity="6" crap="42.0" count="0"/>
+              <metrics statements="10" coveredstatements="0"/>
+            </file>
+            <metrics statements="10" coveredstatements="0"/>
+          </project>
+        </coverage>
+        XML);
+
+        $reportPath = $this->git->rootDir . '/outside-report.json';
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $exitCode = $compareTester->execute([
+            '--clover' => $outsideClover,
+            '--source' => [$outsideDir],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertFileExists($reportPath);
+        self::assertSame("[]\n", file_get_contents($reportPath));
+        self::assertStringContainsString('Warning: Skipped 1 GitLab Code Quality finding(s) with non-repository-relative paths', $compareTester->getErrorOutput());
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML

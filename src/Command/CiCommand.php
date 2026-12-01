@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
-use RuntimeException;
+use InvalidArgumentException;
 use Sebb\QualityNotes\Ci\CiContext;
 use Sebb\QualityNotes\Ci\CiContextResolver;
 use Sebb\QualityNotes\Ci\CiMode;
@@ -20,7 +20,9 @@ use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\GitRemoteAuth;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
+use Sebb\QualityNotes\Report\GitLabCodeQualityFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Report\ReportFileWriter;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -45,6 +47,8 @@ final readonly class CiCommand
         private ?GitNotesStorage $storage = null,
         private CommentPublisherInterface $gitLabCommentPublisher = new GitLabCommentPublisher(),
         private CommentPublisherInterface $gitHubCommentPublisher = new GitHubCommentPublisher(),
+        private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter = new GitLabCodeQualityFormatter(),
+        private ReportFileWriter $fileWriter = new ReportFileWriter(),
     ) {
     }
 
@@ -79,6 +83,8 @@ final readonly class CiCommand
         bool $comment = false,
         #[Option(description: 'Write the Markdown quality report to a file')]
         ?string $markdownOut = null,
+        #[Option(description: 'Write a GitLab Code Quality (CodeClimate JSON) report to a file')]
+        ?string $gitlabCodequality = null,
         #[Option(description: 'Fail (exit code 1) if overall project coverage percentage is below this threshold')]
         ?float $failUnder = null,
         #[Option(description: 'Fail (exit code 1) if overall coverage drops by more than this percentage compared to baseline')]
@@ -114,6 +120,9 @@ final readonly class CiCommand
         $shouldRecord = $mode === CiMode::Record || ($mode === CiMode::Auto && $context->isDefaultBranchPush);
 
         try {
+            if (!$shouldCompare && $gitlabCodequality !== null) {
+                throw new InvalidArgumentException('--gitlab-codequality cannot be used with --mode=record.');
+            }
             if ($shouldCompare) {
                 $gates->validate($clover !== null, $source !== []);
             }
@@ -141,6 +150,7 @@ final readonly class CiCommand
                     $remoteAuth,
                     $comment,
                     $markdownOut,
+                    $gitlabCodequality,
                     $output,
                     $errorOutput,
                 );
@@ -184,6 +194,7 @@ final readonly class CiCommand
         ?GitRemoteAuth $remoteAuth,
         bool $comment,
         ?string $markdownOut,
+        ?string $gitlabCodequality,
         OutputInterface $output,
         OutputInterface $errorOutput,
     ): bool {
@@ -206,6 +217,21 @@ final readonly class CiCommand
             $output,
             $errorOutput,
         );
+
+        if ($gitlabCodequality !== null) {
+            $report = $this->gitLabCodeQualityFormatter->format($qualityDiff, $threshold);
+            $this->fileWriter->write(
+                $gitlabCodequality,
+                $report->json,
+                'GitLab Code Quality report',
+            );
+            if ($report->skippedNonRelativePaths > 0) {
+                $errorOutput->writeln(sprintf(
+                    '<comment>Warning: Skipped %d GitLab Code Quality finding(s) with non-repository-relative paths (check --workspace or Clover path prefixes).</comment>',
+                    $report->skippedNonRelativePaths,
+                ));
+            }
+        }
 
         $gateFailure = $gates->evaluate($qualityDiff);
         if ($gateFailure !== null) {
@@ -237,7 +263,7 @@ final readonly class CiCommand
         $markdown = $this->markdownFormatter->format($qualityDiff, $threshold);
 
         if ($markdownOut !== null) {
-            $this->writeMarkdownFile($markdownOut, $markdown);
+            $this->fileWriter->write($markdownOut, $markdown, 'Markdown report');
         }
 
         if ($context->stepSummaryPath !== null) {
@@ -246,18 +272,6 @@ final readonly class CiCommand
 
         if ($comment && $context->pullRequestId !== null) {
             $this->publishStickyComment($context, $markdown, $output, $errorOutput);
-        }
-    }
-
-    private function writeMarkdownFile(string $path, string $markdown): void
-    {
-        $directory = dirname($path);
-        if ($directory !== '' && $directory !== '.' && !is_dir($directory) && !@mkdir($directory, 0777, true) && !is_dir($directory)) {
-            throw new RuntimeException(sprintf('Failed to create directory "%s" for Markdown output.', $directory));
-        }
-
-        if (@file_put_contents($path, $markdown) === false) {
-            throw new RuntimeException(sprintf('Failed to write Markdown report to "%s".', $path));
         }
     }
 

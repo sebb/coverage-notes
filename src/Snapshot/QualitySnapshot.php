@@ -24,6 +24,8 @@ final readonly class QualitySnapshot
         public ?TypeCoverageSummary $types = null,
         #[Ignore]
         public array $extra = [],
+        #[Ignore]
+        public SourceMetadata $metadata = new SourceMetadata(),
     ) {
     }
 

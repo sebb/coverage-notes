@@ -155,6 +155,123 @@ final class CiCommandTest extends TestCase
         self::assertCount(3, $calls);
     }
 
+    public function testGitLabMergeRequestExportsCodeQualityReport(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\ndeclare(strict_types=1);\nfinal class Sample { public function run(): int { return 1; } }\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/base-coverage.xml';
+        file_put_contents($baseClover, $this->buildCloverXml(100, 90));
+        $storage = new GitNotesStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+            '--clover' => $baseClover,
+            '--source' => [$this->git->repoDir . '/Sample.php'],
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        $this->git->runGit(['checkout', '-b', 'feat/cq']);
+        $headClover = $this->git->repoDir . '/head-coverage.xml';
+        file_put_contents($headClover, $this->buildCloverXml(100, 75));
+
+        $this->setEnv([
+            'GITLAB_CI' => 'true',
+            'CI_DEFAULT_BRANCH' => 'main',
+            'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => 'main',
+            'CI_MERGE_REQUEST_IID' => '99',
+        ]);
+
+        $cqPath = $this->git->rootDir . '/artifacts/gl-code-quality-report.json';
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $headClover,
+            '--source' => [$this->git->repoDir . '/Sample.php'],
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--max-drop' => '0',
+            '--gitlab-codequality' => $cqPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        self::assertFileExists($cqPath);
+        /** @var list<array{check_name: string, severity: string, location: array{path: string, lines: array{begin: int}}}> $decoded */
+        $decoded = json_decode((string) file_get_contents($cqPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertCount(1, $decoded);
+        self::assertSame('quality-notes/coverage-regression', $decoded[0]['check_name']);
+        self::assertSame('major', $decoded[0]['severity']);
+        self::assertSame('Sample.php', $decoded[0]['location']['path']);
+        self::assertSame(3, $decoded[0]['location']['lines']['begin']);
+    }
+
+    public function testCiRejectsGitLabCodeQualityInRecordMode(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Add Sample']);
+
+        $clover = $this->git->repoDir . '/coverage.xml';
+        file_put_contents($clover, $this->buildCloverXml(10, 10));
+
+        $reportPath = $this->git->rootDir . '/record-mode-report.json';
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'record',
+            '--no-fetch' => true,
+            '--no-push' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        self::assertStringContainsString('--gitlab-codequality cannot be used with --mode=record.', $ciTester->getErrorOutput());
+        self::assertFileDoesNotExist($reportPath);
+    }
+
+    public function testCiWarnsWhenGitLabCodeQualitySkipsNonRelativePaths(): void
+    {
+        file_put_contents($this->git->repoDir . '/README.md', "# Demo\n");
+        $this->git->runGit(['add', 'README.md']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $this->git->runGit(['checkout', '-b', 'feat/outside-ci']);
+        $outsideClover = $this->git->rootDir . '/outside-ci-clover.xml';
+        file_put_contents($outsideClover, <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/outside/Outside.php">
+              <class name="App\Outside" namespace="App">
+                <metrics statements="10" coveredstatements="0"/>
+              </class>
+              <line num="5" type="method" name="run" complexity="6" crap="42.0" count="0"/>
+              <metrics statements="10" coveredstatements="0"/>
+            </file>
+            <metrics statements="10" coveredstatements="0"/>
+          </project>
+        </coverage>
+        XML);
+
+        $reportPath = $this->git->rootDir . '/outside-ci-report.json';
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $outsideClover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertSame("[]\n", file_get_contents($reportPath));
+        self::assertStringContainsString('Warning: Skipped 1 GitLab Code Quality finding(s) with non-repository-relative paths', $ciTester->getErrorOutput());
+    }
+
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void
     {
         file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
