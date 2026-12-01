@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 use Composer\InstalledVersions;
 use Sebb\QualityNotes\Command\BackfillCommand;
+use Sebb\QualityNotes\Command\CiCommand;
 use Sebb\QualityNotes\Command\CompareCommand;
 use Sebb\QualityNotes\Command\HistoryCommand;
 use Sebb\QualityNotes\Command\RecordCommand;
@@ -42,6 +43,7 @@ $application->addCommands([
     new CompareCommand(),
     new HistoryCommand(),
     new BackfillCommand(),
+    new CiCommand(),
 ]);
 
 exit($application->run());

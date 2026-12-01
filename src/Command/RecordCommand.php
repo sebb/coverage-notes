@@ -6,7 +6,6 @@ namespace Sebb\QualityNotes\Command;
 
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
-use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -79,7 +78,7 @@ final readonly class RecordCommand
             $output->writeln(sprintf(
                 '<info>Recorded quality note on commit</info> <comment>%s</comment> <info>(%s).</info>',
                 substr($sha, 0, 7),
-                $this->formatRecordedDetails($snapshot),
+                $snapshot->formatSummary(),
             ));
 
             if ($push) {
@@ -93,28 +92,5 @@ final readonly class RecordCommand
         }
 
         return Command::SUCCESS;
-    }
-
-    private function formatRecordedDetails(QualitySnapshot $snapshot): string
-    {
-        $details = [];
-
-        if ($snapshot->coverage !== null) {
-            $project = $snapshot->coverage->project;
-            $details[] = sprintf('coverage %.2f%% (%d/%d statements)', $project->percentage, $project->covered, $project->statements);
-        }
-
-        if ($snapshot->complexity !== null && $snapshot->types !== null) {
-            $details[] = sprintf(
-                'cognitive max %d / avg %.2f, types %.2f%% (%d/%d)',
-                $snapshot->complexity->project->cognitive->max,
-                $snapshot->complexity->project->cognitive->avg,
-                $snapshot->types->project->percentage,
-                $snapshot->types->project->typed,
-                $snapshot->types->project->total,
-            );
-        }
-
-        return implode('; ', $details);
     }
 }

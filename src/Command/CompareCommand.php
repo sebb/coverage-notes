@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
-use InvalidArgumentException;
-use Sebb\QualityNotes\Diff\ComplexityDiff;
 use Sebb\QualityNotes\Diff\ComplexityDiffer;
-use Sebb\QualityNotes\Diff\CoverageDiff;
 use Sebb\QualityNotes\Diff\CoverageDiffer;
-use Sebb\QualityNotes\Diff\QualityDiff;
-use Sebb\QualityNotes\Diff\TypeCoverageDiff;
+use Sebb\QualityNotes\Diff\QualityComparator;
+use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Diff\TypeCoverageDiffer;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
@@ -18,8 +15,6 @@ use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\JsonFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
 use Sebb\QualityNotes\Report\ReportFormat;
-use Sebb\QualityNotes\Snapshot\MetricSection;
-use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -34,16 +29,20 @@ use Throwable;
 )]
 final readonly class CompareCommand
 {
+    private QualityComparator $comparator;
+
     public function __construct(
-        private CoverageDiffer $differ = new CoverageDiffer(),
+        CoverageDiffer $differ = new CoverageDiffer(),
         private ConsoleFormatter $consoleFormatter = new ConsoleFormatter(),
         private MarkdownFormatter $markdownFormatter = new MarkdownFormatter(),
         private JsonFormatter $jsonFormatter = new JsonFormatter(),
         private ?GitNotesStorage $storage = null,
-        private ComplexityDiffer $complexityDiffer = new ComplexityDiffer(),
-        private TypeCoverageDiffer $typeCoverageDiffer = new TypeCoverageDiffer(),
+        ComplexityDiffer $complexityDiffer = new ComplexityDiffer(),
+        TypeCoverageDiffer $typeCoverageDiffer = new TypeCoverageDiffer(),
         private SnapshotAssembler $snapshotAssembler = new SnapshotAssembler(),
+        ?QualityComparator $comparator = null,
     ) {
+        $this->comparator = $comparator ?? new QualityComparator($differ, $complexityDiffer, $typeCoverageDiffer);
     }
 
     /**
@@ -88,20 +87,19 @@ final readonly class CompareCommand
     ): int {
         $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
+        $gates = new QualityGates(
+            failUnder: $failUnder,
+            maxDrop: $maxDrop,
+            maxCrap: $maxCrap,
+            maxCognitiveComplexity: $maxCognitiveComplexity,
+            maxComplexityIncrease: $maxComplexityIncrease,
+            minTypeCoverage: $minTypeCoverage,
+            maxTypeCoverageDrop: $maxTypeCoverageDrop,
+            newFileCoverageThreshold: $newFileCoverageThreshold,
+        );
 
         try {
-            $this->validateGateOptions(
-                $clover,
-                $source,
-                $failUnder,
-                $maxDrop,
-                $maxCrap,
-                $maxCognitiveComplexity,
-                $maxComplexityIncrease,
-                $minTypeCoverage,
-                $maxTypeCoverageDrop,
-                $newFileCoverageThreshold,
-            );
+            $gates->validate($clover !== null, $source !== []);
             $snapshot = $this->snapshotAssembler->collect($clover, $source, $effectiveWorkspace);
         } catch (Throwable $e) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
@@ -116,14 +114,14 @@ final readonly class CompareCommand
                 $storage->fetchNotes($ref, $remote);
             }
 
-            $qualityDiff = $this->buildQualityDiff($snapshot, $storage, $base, $strategy, $ref);
+            $qualityDiff = $this->comparator->compare($snapshot, $storage, $base, $strategy, $ref);
         } catch (Throwable $e) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
             return Command::FAILURE;
         }
 
-        $effectiveNewFileCoverageThreshold = $newFileCoverageThreshold ?? 0.0;
+        $effectiveNewFileCoverageThreshold = $gates->effectiveNewFileCoverageThreshold();
 
         match ($format) {
             ReportFormat::Console => $this->consoleFormatter->render($qualityDiff, $output, $effectiveNewFileCoverageThreshold),
@@ -131,16 +129,7 @@ final readonly class CompareCommand
             ReportFormat::Json => $output->write($this->jsonFormatter->format($qualityDiff)),
         };
 
-        $gateFailure = $this->evaluateQualityGates(
-            $qualityDiff,
-            $failUnder,
-            $maxDrop,
-            $maxCrap,
-            $maxCognitiveComplexity,
-            $maxComplexityIncrease,
-            $minTypeCoverage,
-            $maxTypeCoverageDrop,
-        );
+        $gateFailure = $gates->evaluate($qualityDiff);
 
         if ($gateFailure !== null) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $gateFailure));
@@ -149,183 +138,5 @@ final readonly class CompareCommand
         }
 
         return Command::SUCCESS;
-    }
-
-    /**
-     * @param list<string> $source
-     */
-    private function validateGateOptions(
-        ?string $clover,
-        array $source,
-        ?float $failUnder,
-        ?float $maxDrop,
-        ?float $maxCrap,
-        ?int $maxCognitiveComplexity,
-        ?int $maxComplexityIncrease,
-        ?float $minTypeCoverage,
-        ?float $maxTypeCoverageDrop,
-        ?float $newFileCoverageThreshold,
-    ): void {
-        if ($newFileCoverageThreshold !== null && ($newFileCoverageThreshold < 0.0 || $newFileCoverageThreshold > 100.0)) {
-            throw new InvalidArgumentException('The --new-file-coverage-threshold option must be between 0 and 100.');
-        }
-
-        if ($clover === null && $source === []) {
-            return;
-        }
-
-        if ($clover === null && ($failUnder !== null || $maxDrop !== null || $maxCrap !== null || $newFileCoverageThreshold !== null)) {
-            throw new InvalidArgumentException('Coverage options (--fail-under, --max-drop, --max-crap, --new-file-coverage-threshold) require --clover.');
-        }
-
-        if ($source === [] && ($maxCognitiveComplexity !== null || $maxComplexityIncrease !== null || $minTypeCoverage !== null || $maxTypeCoverageDrop !== null)) {
-            throw new InvalidArgumentException('Complexity and type coverage quality gates (--max-cognitive-complexity, --max-complexity-increase, --min-type-coverage, --max-type-coverage-drop) require --source.');
-        }
-    }
-
-    private function buildQualityDiff(
-        QualitySnapshot $snapshot,
-        GitNotesStorage $storage,
-        string $base,
-        BaselineResolutionStrategy $strategy,
-        string $ref,
-    ): QualityDiff {
-        $coverageBaseline = $snapshot->coverage !== null
-            ? $storage->resolveBaseline($base, $strategy, $ref, requiredSection: MetricSection::Coverage)
-            : null;
-        $complexityBaseline = $snapshot->complexity !== null
-            ? $storage->resolveBaseline($base, $strategy, $ref, requiredSection: MetricSection::Complexity)
-            : null;
-        $typesBaseline = $snapshot->types !== null
-            ? $storage->resolveBaseline($base, $strategy, $ref, requiredSection: MetricSection::Types)
-            : null;
-
-        return new QualityDiff(
-            coverage: $snapshot->coverage !== null ? $this->differ->diff(
-                current: $snapshot->coverage,
-                baseline: $coverageBaseline?->snapshot->coverage,
-                baselineCommit: $coverageBaseline?->commitSha,
-                commitsBehindTarget: $coverageBaseline->commitsBehindTarget ?? 0,
-            ) : null,
-            complexity: $snapshot->complexity !== null ? $this->complexityDiffer->diff(
-                current: $snapshot->complexity,
-                baseline: $complexityBaseline?->snapshot->complexity,
-                baselineCommit: $complexityBaseline?->commitSha,
-                commitsBehindTarget: $complexityBaseline->commitsBehindTarget ?? 0,
-            ) : null,
-            types: $snapshot->types !== null ? $this->typeCoverageDiffer->diff(
-                current: $snapshot->types,
-                baseline: $typesBaseline?->snapshot->types,
-                baselineCommit: $typesBaseline?->commitSha,
-                commitsBehindTarget: $typesBaseline->commitsBehindTarget ?? 0,
-            ) : null,
-        );
-    }
-
-    private function evaluateQualityGates(
-        QualityDiff $diff,
-        ?float $failUnder,
-        ?float $maxDrop,
-        ?float $maxCrap,
-        ?int $maxCognitiveComplexity,
-        ?int $maxComplexityIncrease,
-        ?float $minTypeCoverage,
-        ?float $maxTypeCoverageDrop,
-    ): ?string {
-        if ($diff->coverage !== null) {
-            $failure = $this->evaluateCoverageGates($diff->coverage, $failUnder, $maxDrop, $maxCrap);
-            if ($failure !== null) {
-                return $failure;
-            }
-        }
-
-        if ($diff->complexity !== null) {
-            $failure = $this->evaluateComplexityGates($diff->complexity, $maxCognitiveComplexity, $maxComplexityIncrease);
-            if ($failure !== null) {
-                return $failure;
-            }
-        }
-
-        if ($diff->types !== null) {
-            return $this->evaluateTypeCoverageGates($diff->types, $minTypeCoverage, $maxTypeCoverageDrop);
-        }
-
-        return null;
-    }
-
-    private function evaluateCoverageGates(CoverageDiff $diff, ?float $failUnder, ?float $maxDrop, ?float $maxCrap): ?string
-    {
-        $project = $diff->current->project;
-
-        if ($failUnder !== null && $project->percentage < $failUnder) {
-            return sprintf('Coverage (%.2f%%) is below the required minimum threshold of %.2f%%.', $project->percentage, $failUnder);
-        }
-
-        if ($maxDrop !== null && $diff->projectPercentageDelta !== null) {
-            $allowedDrop = abs($maxDrop);
-            if ($diff->projectPercentageDelta < -$allowedDrop) {
-                return sprintf(
-                    'Coverage dropped by %.2f%% (from %.2f%% to %.2f%%), which exceeds the maximum allowed drop of %.2f%%.',
-                    abs($diff->projectPercentageDelta),
-                    $diff->baseline?->project->percentage ?? 0.0,
-                    $project->percentage,
-                    $allowedDrop,
-                );
-            }
-        }
-
-        if ($maxCrap !== null && $project->maxCrap !== null && $project->maxCrap > $maxCrap) {
-            return sprintf('Max CRAP index (%.2f) exceeds the maximum allowed threshold of %.2f.', $project->maxCrap, $maxCrap);
-        }
-
-        return null;
-    }
-
-    private function evaluateComplexityGates(ComplexityDiff $diff, ?int $maxCognitiveComplexity, ?int $maxComplexityIncrease): ?string
-    {
-        $currentMax = $diff->current->project->cognitive->max;
-
-        if ($maxCognitiveComplexity !== null && $currentMax > $maxCognitiveComplexity) {
-            return sprintf('Max cognitive complexity (%d) exceeds the maximum allowed threshold of %d.', $currentMax, $maxCognitiveComplexity);
-        }
-
-        if ($maxComplexityIncrease !== null && $diff->cognitiveMaxDelta !== null) {
-            $allowedIncrease = abs($maxComplexityIncrease);
-            if ($diff->cognitiveMaxDelta > $allowedIncrease) {
-                return sprintf(
-                    'Max cognitive complexity increased by %d (from %d to %d), which exceeds the maximum allowed increase of %d.',
-                    $diff->cognitiveMaxDelta,
-                    $diff->baseline?->project->cognitive->max ?? 0,
-                    $currentMax,
-                    $allowedIncrease,
-                );
-            }
-        }
-
-        return null;
-    }
-
-    private function evaluateTypeCoverageGates(TypeCoverageDiff $diff, ?float $minTypeCoverage, ?float $maxTypeCoverageDrop): ?string
-    {
-        $project = $diff->current->project;
-
-        if ($minTypeCoverage !== null && $project->percentage < $minTypeCoverage) {
-            return sprintf('Type coverage (%.2f%%) is below the required minimum threshold of %.2f%%.', $project->percentage, $minTypeCoverage);
-        }
-
-        if ($maxTypeCoverageDrop !== null && $diff->projectPercentageDelta !== null) {
-            $allowedTypeDrop = abs($maxTypeCoverageDrop);
-            if ($diff->projectPercentageDelta < -$allowedTypeDrop) {
-                return sprintf(
-                    'Type coverage dropped by %.2f%% (from %.2f%% to %.2f%%), which exceeds the maximum allowed drop of %.2f%%.',
-                    abs($diff->projectPercentageDelta),
-                    $diff->baseline?->project->percentage ?? 0.0,
-                    $project->percentage,
-                    $allowedTypeDrop,
-                );
-            }
-        }
-
-        return null;
     }
 }

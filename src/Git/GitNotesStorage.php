@@ -24,17 +24,22 @@ final readonly class GitNotesStorage
     ) {
     }
 
-    public function fetchNotes(string $notesRef = self::DEFAULT_NOTES_REF, string $remote = 'origin'): void
-    {
+    public function fetchNotes(
+        string $notesRef = self::DEFAULT_NOTES_REF,
+        string $remote = 'origin',
+        ?GitAuthor $fallbackAuthor = null,
+        ?string $remoteUrl = null,
+        ?string $secretToRedact = null,
+    ): void {
         $normalizedRef = $this->normalizeNotesRef($notesRef);
         $remoteTrackingRef = sprintf('refs/notes/origin-%s', ltrim($notesRef, '/'));
 
         $fetchProcess = $this->createProcess([
             'git',
             'fetch',
-            $remote,
+            $remoteUrl ?? $remote,
             sprintf('+%s:%s', $normalizedRef, $remoteTrackingRef),
-        ]);
+        ], ['GIT_TERMINAL_PROMPT' => '0']);
         $fetchProcess->run();
 
         if (!$fetchProcess->isSuccessful()) {
@@ -42,13 +47,14 @@ final readonly class GitNotesStorage
                 return;
             }
 
-            $this->throwSyncFailure($remote, $fetchProcess);
+            $this->throwSyncFailure($remote, $fetchProcess, $secretToRedact);
         }
 
-        $this->mergeRemoteNotes($notesRef, $remoteTrackingRef);
+        $this->mergeRemoteNotes($notesRef, $remoteTrackingRef, $fallbackAuthor);
 
         $mergeProcess = $this->createProcess([
             'git',
+            ...$this->gitAuthorArgs($fallbackAuthor),
             'notes',
             sprintf('--ref=%s', $notesRef),
             'merge',
@@ -59,11 +65,59 @@ final readonly class GitNotesStorage
         $mergeProcess->run();
 
         if (!$mergeProcess->isSuccessful()) {
-            $this->throwSyncFailure($remote, $mergeProcess);
+            $this->throwSyncFailure($remote, $mergeProcess, $secretToRedact);
         }
     }
 
-    private function mergeRemoteNotes(string $notesRef, string $remoteTrackingRef): void
+    public function getRemoteUrl(string $remote = 'origin'): ?string
+    {
+        $process = $this->createProcess(['git', 'remote', 'get-url', $remote]);
+        $process->run();
+
+        if (!$process->isSuccessful()) {
+            return null;
+        }
+
+        $url = trim($process->getOutput());
+
+        return $url !== '' ? $url : null;
+    }
+
+    public function fetchBranchRef(
+        string $branch,
+        string $remote = 'origin',
+        ?string $remoteUrl = null,
+        ?string $secretToRedact = null,
+    ): void {
+        $normalizedBranch = ltrim($branch, '/');
+        if (str_starts_with($normalizedBranch, 'refs/heads/')) {
+            $normalizedBranch = substr($normalizedBranch, strlen('refs/heads/'));
+        }
+
+        $fetchProcess = $this->createProcess([
+            'git',
+            'fetch',
+            $remoteUrl ?? $remote,
+            sprintf('+refs/heads/%s:refs/remotes/%s/%s', $normalizedBranch, $remote, $normalizedBranch),
+        ], ['GIT_TERMINAL_PROMPT' => '0']);
+        $fetchProcess->run();
+
+        if (!$fetchProcess->isSuccessful()) {
+            if (str_contains($fetchProcess->getErrorOutput(), "couldn't find remote ref")) {
+                return;
+            }
+
+            $errorOutput = $this->redactSecret(
+                trim($fetchProcess->getErrorOutput() ?: $fetchProcess->getOutput()),
+                $secretToRedact,
+            );
+            $suffix = $errorOutput !== '' ? ': ' . $errorOutput : '';
+
+            throw new RuntimeException(sprintf('Failed to fetch base branch "%s" from remote "%s"%s', $normalizedBranch, $remote, $suffix));
+        }
+    }
+
+    private function mergeRemoteNotes(string $notesRef, string $remoteTrackingRef, ?GitAuthor $fallbackAuthor = null): void
     {
         $localBlobs = $this->listNoteBlobs($notesRef);
         $remoteBlobs = $this->listNoteBlobs($remoteTrackingRef);
@@ -78,19 +132,22 @@ final readonly class GitNotesStorage
 
             if ($remoteSnapshot !== null && $localSnapshot !== null) {
                 if ($remoteSnapshot->version <= QualitySnapshot::CURRENT_VERSION && $localSnapshot->version <= QualitySnapshot::CURRENT_VERSION) {
-                    $this->writeSnapshot($remoteSnapshot->merge($localSnapshot), $commitSha, $notesRef);
+                    $this->writeSnapshot($remoteSnapshot->merge($localSnapshot), $commitSha, $notesRef, $fallbackAuthor);
                 } elseif ($remoteSnapshot->version > QualitySnapshot::CURRENT_VERSION && $localSnapshot->version <= QualitySnapshot::CURRENT_VERSION) {
-                    $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
+                    $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef, $fallbackAuthor);
                 }
             } elseif ($remoteSnapshot !== null) {
-                $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef);
+                $this->writeSnapshot($remoteSnapshot, $commitSha, $notesRef, $fallbackAuthor);
             }
         }
     }
 
-    private function throwSyncFailure(string $remote, Process $process): never
+    private function throwSyncFailure(string $remote, Process $process, ?string $secretToRedact = null): never
     {
-        $errorOutput = trim($process->getErrorOutput() ?: $process->getOutput());
+        $errorOutput = $this->redactSecret(
+            trim($process->getErrorOutput() ?: $process->getOutput()),
+            $secretToRedact,
+        );
         $suffix = $errorOutput !== '' ? ' ' . $errorOutput : '';
 
         throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".%s', $remote, $suffix));
@@ -100,6 +157,7 @@ final readonly class GitNotesStorage
         QualitySnapshot $snapshot,
         string $targetRef = 'HEAD',
         string $notesRef = self::DEFAULT_NOTES_REF,
+        ?GitAuthor $fallbackAuthor = null,
     ): string {
         if ($snapshot->version < 1 || $snapshot->version > QualitySnapshot::CURRENT_VERSION) {
             throw new RuntimeException(sprintf('Cannot record quality note with unsupported schema version %d (supported: 1..%d).', $snapshot->version, QualitySnapshot::CURRENT_VERSION));
@@ -113,32 +171,41 @@ final readonly class GitNotesStorage
             $snapshotToWrite = $existing->merge($snapshot);
         }
 
-        $this->writeSnapshot($snapshotToWrite, $commitSha, $notesRef);
+        $this->writeSnapshot($snapshotToWrite, $commitSha, $notesRef, $fallbackAuthor);
 
         return $commitSha;
     }
 
-    public function pushNotes(string $notesRef = self::DEFAULT_NOTES_REF, string $remote = 'origin', int $maxAttempts = 3): void
-    {
+    public function pushNotes(
+        string $notesRef = self::DEFAULT_NOTES_REF,
+        string $remote = 'origin',
+        int $maxAttempts = 3,
+        ?GitAuthor $fallbackAuthor = null,
+        ?string $remoteUrl = null,
+        ?string $secretToRedact = null,
+    ): void {
         $normalizedRef = $this->normalizeNotesRef($notesRef);
         $attempts = max(1, $maxAttempts);
 
         for ($attempt = 1; $attempt <= $attempts; ++$attempt) {
-            $this->fetchNotes($notesRef, $remote);
+            $this->fetchNotes($notesRef, $remote, $fallbackAuthor, $remoteUrl, $secretToRedact);
 
             $pushProcess = $this->createProcess([
                 'git',
                 'push',
-                $remote,
+                $remoteUrl ?? $remote,
                 $normalizedRef,
-            ]);
+            ], ['GIT_TERMINAL_PROMPT' => '0']);
             $pushProcess->run();
 
             if ($pushProcess->isSuccessful()) {
                 return;
             }
 
-            $errorOutput = trim($pushProcess->getErrorOutput() ?: $pushProcess->getOutput());
+            $errorOutput = $this->redactSecret(
+                trim($pushProcess->getErrorOutput() ?: $pushProcess->getOutput()),
+                $secretToRedact,
+            );
             $isConflict = str_contains($errorOutput, 'non-fast-forward')
                 || str_contains($errorOutput, 'fetch first');
 
@@ -400,10 +467,15 @@ final readonly class GitNotesStorage
         return trim($process->getOutput());
     }
 
-    private function writeSnapshot(QualitySnapshot $snapshot, string $commitSha, string $notesRef): void
-    {
+    private function writeSnapshot(
+        QualitySnapshot $snapshot,
+        string $commitSha,
+        string $notesRef,
+        ?GitAuthor $fallbackAuthor = null,
+    ): void {
         $process = $this->createProcess([
             'git',
+            ...$this->gitAuthorArgs($fallbackAuthor),
             'notes',
             sprintf('--ref=%s', $notesRef),
             'add',
@@ -418,6 +490,53 @@ final readonly class GitNotesStorage
         if (!$process->isSuccessful()) {
             throw new RuntimeException(sprintf('Failed to write git note on "%s": %s', $commitSha, trim($process->getErrorOutput() ?: $process->getOutput())));
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function gitAuthorArgs(?GitAuthor $fallbackAuthor): array
+    {
+        if ($fallbackAuthor === null) {
+            return [];
+        }
+
+        $args = [];
+
+        if (!$this->hasGitConfig('user.name')) {
+            $args[] = '-c';
+            $args[] = sprintf('user.name=%s', $fallbackAuthor->name);
+        }
+
+        if (!$this->hasGitConfig('user.email')) {
+            $args[] = '-c';
+            $args[] = sprintf('user.email=%s', $fallbackAuthor->email);
+        }
+
+        return $args;
+    }
+
+    private function hasGitConfig(string $key): bool
+    {
+        $process = $this->createProcess(['git', 'config', '--get', $key]);
+        $process->run();
+
+        return $process->isSuccessful() && trim($process->getOutput()) !== '';
+    }
+
+    private function redactSecret(string $text, ?string $secret): string
+    {
+        if ($secret === null || $secret === '') {
+            return $text;
+        }
+
+        $redacted = str_replace($secret, '***', $text);
+        $encoded = rawurlencode($secret);
+        if ($encoded !== $secret) {
+            $redacted = str_replace($encoded, '***', $redacted);
+        }
+
+        return $redacted;
     }
 
     private function readMatchingNote(string $commitSha, string $notesRef, ?MetricSection $requiredSection): ?QualitySnapshot
@@ -478,10 +597,11 @@ final readonly class GitNotesStorage
     }
 
     /**
-     * @param list<string> $command
+     * @param list<string>           $command
+     * @param ?array<string, string> $env
      */
-    private function createProcess(array $command): Process
+    private function createProcess(array $command, ?array $env = null): Process
     {
-        return new Process($command, $this->workingDirectory);
+        return new Process($command, $this->workingDirectory, $env);
     }
 }
