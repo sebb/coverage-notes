@@ -75,11 +75,11 @@ final readonly class CiContextResolver
         }
 
         $serverHost = $this->readEnv($env, 'CI_SERVER_HOST') ?? 'gitlab.com';
-        $repositoryId = $this->readEnv($env, 'CI_MERGE_REQUEST_TARGET_PROJECT_ID') ?? $this->readEnv($env, 'CI_PROJECT_ID');
-        $targetProjectPath = $this->readEnv($env, 'CI_MERGE_REQUEST_TARGET_PROJECT_PATH');
+        $repositoryId = $this->readEnv($env, 'CI_MERGE_REQUEST_PROJECT_ID') ?? $this->readEnv($env, 'CI_PROJECT_ID');
+        $mrProjectPath = $this->readEnv($env, 'CI_MERGE_REQUEST_PROJECT_PATH');
         $projectPath = $this->readEnv($env, 'CI_PROJECT_PATH');
-        $gitProjectUrl = $this->readEnv($env, 'CI_MERGE_REQUEST_TARGET_PROJECT_URL')
-            ?? ($targetProjectPath !== null ? sprintf('https://%s/%s', $serverHost, ltrim($targetProjectPath, '/')) : null)
+        $gitProjectUrl = $this->readEnv($env, 'CI_MERGE_REQUEST_PROJECT_URL')
+            ?? ($mrProjectPath !== null ? sprintf('https://%s/%s', $serverHost, ltrim($mrProjectPath, '/')) : null)
             ?? $this->readEnv($env, 'CI_PROJECT_URL')
             ?? ($projectPath !== null ? sprintf('https://%s/%s', $serverHost, ltrim($projectPath, '/')) : null);
 

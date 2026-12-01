@@ -131,12 +131,11 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
         $body = $comment['body'] ?? null;
         $user = $comment['user'] ?? null;
         $userLogin = is_array($user) ? ($user['login'] ?? null) : null;
-        $userType = is_array($user) ? ($user['type'] ?? null) : null;
         $commentId = $comment['id'] ?? null;
 
         $isAuthorizedAuthor = $resolvedAuthor !== null
             ? $userLogin === $resolvedAuthor
-            : ($userLogin === 'github-actions[bot]' || $userType === 'Bot');
+            : $userLogin === 'github-actions[bot]';
 
         if ($isAuthorizedAuthor && is_string($body) && str_starts_with($body, $markerPrefix) && is_int($commentId)) {
             return $commentId;
@@ -156,30 +155,10 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
         }
 
         $nextUrl = $matches[1];
-        if (!$this->hasSameHttpsOrigin($apiBaseUrl, $nextUrl)) {
+        if (!CiHttpClient::hasSameHttpsOrigin($apiBaseUrl, $nextUrl)) {
             throw new RuntimeException(sprintf('Refusing to follow GitHub pagination Link to a different or insecure origin "%s".', $nextUrl));
         }
 
         return $nextUrl;
-    }
-
-    private function hasSameHttpsOrigin(string $baseUrl, string $candidateUrl): bool
-    {
-        $baseParts = parse_url($baseUrl);
-        $candidateParts = parse_url($candidateUrl);
-        if (!is_array($baseParts) || !is_array($candidateParts)) {
-            return false;
-        }
-
-        $baseScheme = strtolower($baseParts['scheme'] ?? '');
-        $candidateScheme = strtolower($candidateParts['scheme'] ?? '');
-        $baseHost = strtolower($baseParts['host'] ?? '');
-        $candidateHost = strtolower($candidateParts['host'] ?? '');
-        if ($baseScheme !== 'https' || $candidateScheme !== 'https' || $baseHost === '' || $candidateHost === '') {
-            return false;
-        }
-
-        return $baseHost === $candidateHost
-            && ($baseParts['port'] ?? 443) === ($candidateParts['port'] ?? 443);
     }
 }

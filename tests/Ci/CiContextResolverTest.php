@@ -50,27 +50,42 @@ final class CiContextResolverTest extends TestCase
             'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => 'develop',
             'CI_MERGE_REQUEST_IID' => '42',
             'CI_COMMIT_BRANCH' => 'feat/login',
-            'CI_API_V4_URL' => 'https://gitlab.example.com/api/v4/',
-            'CI_PROJECT_ID' => '999',
-            'CI_MERGE_REQUEST_TARGET_PROJECT_ID' => '123',
-            'CI_SERVER_HOST' => 'gitlab.example.com',
+            'CI_API_V4_URL' => 'https://gitlab.example.com:8443/api/v4/',
+            'CI_PROJECT_ID' => '111',
+            'CI_PROJECT_URL' => 'https://gitlab.example.com:8443/fork/project',
             'CI_PROJECT_PATH' => 'fork/project',
-            'CI_MERGE_REQUEST_TARGET_PROJECT_PATH' => 'upstream/project',
+            'CI_MERGE_REQUEST_PROJECT_ID' => '222',
+            'CI_MERGE_REQUEST_PROJECT_URL' => 'https://gitlab.example.com:8443/upstream/project',
+            'CI_MERGE_REQUEST_PROJECT_PATH' => 'upstream/project',
+            'CI_SERVER_HOST' => 'gitlab.example.com',
             'CI_JOB_TOKEN' => 'job-token-xyz',
-            'CI_JOB_URL' => 'https://gitlab.example.com/upstream/project/-/jobs/99',
+            'CI_JOB_URL' => 'https://gitlab.example.com:8443/fork/project/-/jobs/99',
         ]);
 
         self::assertSame(CiProvider::GitLab, $context->provider);
         self::assertSame('develop', $context->baseBranch);
         self::assertFalse($context->isDefaultBranchPush);
         self::assertSame('42', $context->pullRequestId);
-        self::assertSame('https://gitlab.example.com/api/v4', $context->apiBaseUrl);
-        self::assertSame('123', $context->repositoryId);
+        self::assertSame('https://gitlab.example.com:8443/api/v4', $context->apiBaseUrl);
+        self::assertSame('222', $context->repositoryId);
         self::assertNull($context->commentToken);
         self::assertSame('job-token-xyz', $context->gitPushToken);
-        self::assertSame('https://gitlab.example.com/upstream/project', $context->gitProjectUrl);
-        self::assertSame('https://gitlab.example.com/upstream/project/-/jobs/99', $context->runUrl);
+        self::assertSame('https://gitlab.example.com:8443/upstream/project', $context->gitProjectUrl);
+        self::assertSame('https://gitlab.example.com:8443/fork/project/-/jobs/99', $context->runUrl);
         self::assertEquals(new GitAuthor('gitlab-ci', 'gitlab-ci@users.noreply.gitlab.example.com'), $context->fallbackAuthor);
+
+        $pathFallbackContext = $resolver->resolve(env: [
+            'GITLAB_CI' => 'true',
+            'CI_MERGE_REQUEST_IID' => '43',
+            'CI_PROJECT_ID' => '111',
+            'CI_PROJECT_PATH' => 'fork/project',
+            'CI_MERGE_REQUEST_PROJECT_ID' => '222',
+            'CI_MERGE_REQUEST_PROJECT_PATH' => 'upstream/project',
+            'CI_SERVER_HOST' => 'gitlab.example.com',
+        ]);
+
+        self::assertSame('222', $pathFallbackContext->repositoryId);
+        self::assertSame('https://gitlab.example.com/upstream/project', $pathFallbackContext->gitProjectUrl);
     }
 
     public function testResolvesGitLabDefaultBranchPushContextWithGitLabToken(): void

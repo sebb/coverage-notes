@@ -237,6 +237,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse(
                 json_encode([
                     ['id' => 1, 'user' => ['login' => 'human', 'type' => 'User'], 'body' => CommentPublisherInterface::MARKER . "\nspoof"],
+                    ['id' => 2, 'user' => ['login' => 'other-bot[bot]', 'type' => 'Bot'], 'body' => CommentPublisherInterface::MARKER . "\nother bot"],
                 ], JSON_THROW_ON_ERROR),
                 [
                     'http_code' => 200,

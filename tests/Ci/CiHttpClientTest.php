@@ -46,6 +46,86 @@ final class CiHttpClientTest extends TestCase
         self::assertSame(0, $capturedOptions[0]['options']['max_redirects']);
     }
 
+    public function testFollowsBoundedSameOriginHttpsRedirects(): void
+    {
+        $calls = [];
+        $mock = new MockHttpClient(static function (string $method, string $url, array $options) use (&$calls): MockResponse {
+            $calls[] = [
+                'method' => $method,
+                'url' => $url,
+                'body' => $options['body'] ?? null,
+            ];
+
+            return match (count($calls)) {
+                1 => new MockResponse('', [
+                    'http_code' => 307,
+                    'response_headers' => ['Location' => '//api.example.com:8443/v2/items'],
+                ]),
+                2 => new MockResponse('', [
+                    'http_code' => 301,
+                    'response_headers' => ['Location' => '/v2/items/final'],
+                ]),
+                default => new MockResponse('{"done":true}', ['http_code' => 200]),
+            };
+        });
+
+        $response = (new CiHttpClient($mock))->request(
+            'POST',
+            'https://api.example.com:8443/v1/items',
+            ['Authorization' => 'Bearer tok'],
+            '{"a":1}',
+        );
+
+        self::assertSame(['done' => true], $response->decodeJson('redirect'));
+        self::assertCount(3, $calls);
+        self::assertSame('POST', $calls[1]['method']);
+        self::assertSame('https://api.example.com:8443/v2/items', $calls[1]['url']);
+        self::assertSame('{"a":1}', $calls[1]['body']);
+        self::assertSame('GET', $calls[2]['method']);
+        self::assertSame('https://api.example.com:8443/v2/items/final', $calls[2]['url']);
+        self::assertNull($calls[2]['body']);
+    }
+
+    public function testRefusesCrossOriginAndInsecureRedirectsWithoutSecondRequest(): void
+    {
+        foreach ([
+            'https://evil.example.com/steal',
+            'http://api.example.com/downgrade',
+        ] as $location) {
+            $callCount = 0;
+            $mock = new MockHttpClient(static function () use (&$callCount, $location): MockResponse {
+                ++$callCount;
+
+                return new MockResponse('', [
+                    'http_code' => 302,
+                    'response_headers' => ['Location' => $location],
+                ]);
+            });
+
+            try {
+                (new CiHttpClient($mock))->request('GET', 'https://api.example.com/user');
+                self::fail('Expected cross-origin/insecure redirect exception for ' . $location);
+            } catch (RuntimeException $e) {
+                self::assertStringContainsString('Refusing to follow HTTP redirect', $e->getMessage());
+                self::assertSame(1, $callCount);
+            }
+        }
+    }
+
+    public function testThrowsWhenExceedingMaximumRedirectHops(): void
+    {
+        $mock = new MockHttpClient([
+            new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => 'https://api.example.com/step2']]),
+            new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => 'https://api.example.com/step3']]),
+        ]);
+
+        $client = new CiHttpClient($mock, maxRedirects: 1);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('exceeded the maximum of 1 redirects.');
+        $client->request('GET', 'https://api.example.com/step1');
+    }
+
     public function testRefusesNonHttpsUrls(): void
     {
         $client = new CiHttpClient(new MockHttpClient());
