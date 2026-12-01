@@ -52,10 +52,11 @@ final readonly class MarkdownFormatter
         $delta = $diff->projectPercentageDelta ?? 0.0;
         $baselinePercentage = $diff->baseline->project->percentage;
 
-        [$emoji, $deltaSuffix, $leadText] = match (true) {
-            $delta > 0.0 => ['🟢', sprintf(' (+%.2f%%)', $delta), sprintf('Up from %.2f%%', $baselinePercentage)],
-            $delta < 0.0 => ['🔴', sprintf(' (%.2f%%)', $delta), sprintf('Down from %.2f%%', $baselinePercentage)],
-            default => ['⚪', '', $diff->changedItems === [] ? 'No coverage changes' : 'Unchanged'],
+        $emoji = $this->formatTrendBadge($delta <=> 0.0);
+        [$deltaSuffix, $leadText] = match (true) {
+            $delta > 0.0 => [sprintf(' (+%.2f%%)', $delta), sprintf('Up from %.2f%%', $baselinePercentage)],
+            $delta < 0.0 => [sprintf(' (%.2f%%)', $delta), sprintf('Down from %.2f%%', $baselinePercentage)],
+            default => ['', $diff->changedItems === [] ? 'No coverage changes' : 'Unchanged'],
         };
 
         $lines = [
@@ -217,7 +218,7 @@ final readonly class MarkdownFormatter
 
         $baseStr = $base !== null ? sprintf('%.2f%%', $base->percentage) : '—';
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
-        $changeStr = $this->formatPercentDeltaBadge($diff->projectPercentageDelta, missingBaselineText: '🆕 No baseline');
+        $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
 
         return sprintf('| Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
@@ -230,14 +231,12 @@ final readonly class MarkdownFormatter
         $baseStr = $base?->maxCrap !== null ? sprintf('%.2f', $base->maxCrap) : '—';
         $hotspots = ($curr->crapHotspots ?? 0) > 0 ? sprintf(' (%d > 30)', $curr->crapHotspots) : '';
         $currStr = sprintf('%.2f%s', $curr->maxCrap ?? 0.0, $hotspots);
-        $delta = $diff->projectMaxCrapDelta;
-
-        $changeStr = match (true) {
-            $delta === null => '—',
-            $delta < 0.0 => sprintf('🟢 **%.2f**', $delta),
-            $delta > 0.0 => sprintf('🔴 **+%.2f**', $delta),
-            default => '⚪ Unchanged',
-        };
+        $changeStr = $this->formatFloatDeltaBadge(
+            $diff->projectMaxCrapDelta,
+            suffix: '',
+            lowerIsBetter: true,
+            missingBaselineText: '—',
+        );
 
         return sprintf('| Max CRAP | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
@@ -283,7 +282,7 @@ final readonly class MarkdownFormatter
 
         $baseStr = $base !== null ? sprintf('%.2f%%', $base->percentage) : '—';
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
-        $changeStr = $this->formatPercentDeltaBadge($diff->projectPercentageDelta, missingBaselineText: '🆕 No baseline');
+        $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
 
         return sprintf('| Type Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
@@ -329,10 +328,10 @@ final readonly class MarkdownFormatter
         }
 
         if ($maxDelta === 0 && $avgDelta === 0.0 && $hotspotsDelta === 0) {
-            return '⚪ Unchanged';
+            return $this->formatTrendBadge(0) . ' Unchanged';
         }
 
-        $badge = ([$maxDelta, $hotspotsDelta, $avgDelta] <=> [0, 0, 0.0]) < 0 ? '🟢' : '🔴';
+        $badge = $this->formatTrendBadge([$maxDelta, $hotspotsDelta, $avgDelta] <=> [0, 0, 0.0], lowerIsBetter: true);
         $parts = [];
 
         if ($maxDelta !== 0) {
@@ -348,13 +347,36 @@ final readonly class MarkdownFormatter
         return sprintf('%s **%s**', $badge, implode(' · ', $parts));
     }
 
-    private function formatPercentDeltaBadge(?float $delta, string $missingBaselineText): string
+    private function formatFloatDeltaBadge(
+        ?float $delta,
+        string $suffix = '%',
+        bool $lowerIsBetter = false,
+        string $missingBaselineText = '🆕 No baseline',
+    ): string {
+        if ($delta === null) {
+            return $missingBaselineText;
+        }
+
+        if ($delta === 0.0) {
+            return $this->formatTrendBadge(0) . ' Unchanged';
+        }
+
+        return sprintf(
+            '%s **%s%s**',
+            $this->formatTrendBadge($delta <=> 0.0, $lowerIsBetter),
+            $this->formatSignedFloat($delta),
+            $suffix,
+        );
+    }
+
+    private function formatTrendBadge(int $direction, bool $lowerIsBetter = false): string
     {
+        $score = $lowerIsBetter ? -$direction : $direction;
+
         return match (true) {
-            $delta === null => $missingBaselineText,
-            $delta > 0.0 => sprintf('🟢 **+%.2f%%**', $delta),
-            $delta < 0.0 => sprintf('🔴 **%.2f%%**', $delta),
-            default => '⚪ Unchanged',
+            $score > 0 => '🟢',
+            $score < 0 => '🔴',
+            default => '⚪',
         };
     }
 
@@ -422,7 +444,7 @@ final readonly class MarkdownFormatter
         $coverageStr = $current !== null ? sprintf('%.2f%%', $current->percentage) : '—';
         $changeStr = $itemDiff->type === ItemChangeType::Added
             ? '🆕 New'
-            : $this->formatPercentDeltaBadge($itemDiff->percentageDelta, missingBaselineText: '⚪ Unchanged');
+            : $this->formatFloatDeltaBadge($itemDiff->percentageDelta);
 
         if (
             $itemDiff->type === ItemChangeType::Modified
@@ -512,11 +534,11 @@ final readonly class MarkdownFormatter
         $cogTotalDelta = $itemDiff->cognitiveTotalDelta;
 
         if ($cogMaxDelta === 0 && $cycMaxDelta === 0 && $cogTotalDelta === 0) {
-            return '⚪ Unchanged';
+            return $this->formatTrendBadge(0) . ' Unchanged';
         }
 
         $isWorse = $cogMaxDelta > 0 || ($cogMaxDelta === 0 && ($cycMaxDelta > 0 || $cogTotalDelta > 0));
-        $badge = $isWorse ? '🔴' : '🟢';
+        $badge = $this->formatTrendBadge($isWorse ? 1 : -1, lowerIsBetter: true);
 
         $parts = [];
         if ($cogMaxDelta !== 0) {
@@ -580,7 +602,7 @@ final readonly class MarkdownFormatter
         $pctStr = $curr !== null ? sprintf('%.2f%%', $curr->percentage) : '—';
         $changeStr = $itemDiff->type === ItemChangeType::Added
             ? '🆕 New'
-            : $this->formatPercentDeltaBadge($itemDiff->percentageDelta, missingBaselineText: '⚪ Unchanged');
+            : $this->formatFloatDeltaBadge($itemDiff->percentageDelta);
 
         if (
             $itemDiff->type === ItemChangeType::Modified
