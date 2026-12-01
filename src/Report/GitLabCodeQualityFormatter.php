@@ -7,6 +7,7 @@ namespace Sebb\QualityNotes\Report;
 use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Diff\ItemChangeType;
+use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Snapshot\MethodHotspot;
 
@@ -63,6 +64,11 @@ final readonly class GitLabCodeQualityFormatter
         $checkName = 'quality-notes/cognitive-complexity-hotspot';
 
         foreach ($diff->metadata->cognitiveHotspots as $hotspot) {
+            $path = $this->normalizeRepositoryPath($hotspot->path);
+            if ($path === null) {
+                continue;
+            }
+
             $value = (int) round($hotspot->value);
             $findings[] = $this->buildFinding(
                 description: sprintf(
@@ -73,9 +79,9 @@ final readonly class GitLabCodeQualityFormatter
                 ),
                 checkName: $checkName,
                 severity: $value >= 30 ? 'critical' : 'major',
-                path: $hotspot->path,
+                path: $path,
                 line: $hotspot->line,
-                seed: sprintf('%s|%s|%s|%s', $checkName, $hotspot->path, $hotspot->itemKey, $hotspot->methodName),
+                seed: sprintf('%s|%s|%s|%s', $checkName, $path, $hotspot->itemKey, $hotspot->methodName),
                 seedCounts: $seedCounts,
             );
         }
@@ -98,6 +104,11 @@ final readonly class GitLabCodeQualityFormatter
         $checkName = 'quality-notes/crap-hotspot';
 
         foreach ($diff->metadata->crapHotspots as $hotspot) {
+            $path = $this->normalizeRepositoryPath($hotspot->path);
+            if ($path === null) {
+                continue;
+            }
+
             $findings[] = $this->buildFinding(
                 description: sprintf(
                     'CRAP index of %s is %.2f (hotspot threshold: %.0f).',
@@ -107,9 +118,9 @@ final readonly class GitLabCodeQualityFormatter
                 ),
                 checkName: $checkName,
                 severity: $hotspot->value >= 60.0 ? 'critical' : 'major',
-                path: $hotspot->path,
+                path: $path,
                 line: $hotspot->line,
-                seed: sprintf('%s|%s|%s|%s', $checkName, $hotspot->path, $hotspot->itemKey, $hotspot->methodName),
+                seed: sprintf('%s|%s|%s|%s', $checkName, $path, $hotspot->itemKey, $hotspot->methodName),
                 seedCounts: $seedCounts,
             );
         }
@@ -132,51 +143,73 @@ final readonly class GitLabCodeQualityFormatter
 
         foreach ($diff->coverage->changedItems as $itemDiff) {
             $location = $diff->metadata->resolveLocation($itemDiff->name);
-            if ($location === null) {
+            $path = $location !== null ? $this->normalizeRepositoryPath($location->path) : null;
+            if ($location === null || $path === null) {
                 continue;
             }
 
-            if ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold) && $itemDiff->current !== null) {
-                $checkName = 'quality-notes/low-new-file-coverage';
-                $findings[] = $this->buildFinding(
-                    description: sprintf(
-                        'New file/class %s has low test coverage: %.2f%% (%d/%d statements).',
-                        $itemDiff->name,
-                        $itemDiff->current->percentage,
-                        $itemDiff->current->covered,
-                        $itemDiff->current->statements,
-                    ),
-                    checkName: $checkName,
-                    severity: $itemDiff->current->percentage <= 0.0 ? 'major' : 'minor',
-                    path: $location->path,
-                    line: $location->line,
-                    seed: sprintf('%s|%s|%s', $checkName, $location->path, $itemDiff->name),
-                    seedCounts: $seedCounts,
-                );
-                continue;
-            }
-
-            if ($itemDiff->type === ItemChangeType::Modified && $itemDiff->percentageDelta < 0.0) {
-                $checkName = 'quality-notes/coverage-regression';
-                $findings[] = $this->buildFinding(
-                    description: sprintf(
-                        'Test coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
-                        $itemDiff->name,
-                        abs($itemDiff->percentageDelta),
-                        $itemDiff->baseline->percentage ?? 0.0,
-                        $itemDiff->current->percentage ?? 0.0,
-                    ),
-                    checkName: $checkName,
-                    severity: abs($itemDiff->percentageDelta) >= 10.0 ? 'major' : 'minor',
-                    path: $location->path,
-                    line: $location->line,
-                    seed: sprintf('%s|%s|%s', $checkName, $location->path, $itemDiff->name),
-                    seedCounts: $seedCounts,
-                );
+            $finding = $this->buildCoverageFinding($itemDiff, $path, $location->line, $newFileCoverageThreshold, $seedCounts);
+            if ($finding !== null) {
+                $findings[] = $finding;
             }
         }
 
         return $findings;
+    }
+
+    /**
+     * @param array<string, int> $seedCounts
+     *
+     * @return ?CodeQualityFinding
+     */
+    private function buildCoverageFinding(
+        ItemDiff $itemDiff,
+        string $path,
+        int $line,
+        float $newFileCoverageThreshold,
+        array &$seedCounts,
+    ): ?array {
+        if ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold) && $itemDiff->current !== null) {
+            $checkName = 'quality-notes/low-new-file-coverage';
+
+            return $this->buildFinding(
+                description: sprintf(
+                    'New file/class %s has low test coverage: %.2f%% (%d/%d statements).',
+                    $itemDiff->name,
+                    $itemDiff->current->percentage,
+                    $itemDiff->current->covered,
+                    $itemDiff->current->statements,
+                ),
+                checkName: $checkName,
+                severity: $itemDiff->current->percentage <= 0.0 ? 'major' : 'minor',
+                path: $path,
+                line: $line,
+                seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
+                seedCounts: $seedCounts,
+            );
+        }
+
+        if ($itemDiff->type === ItemChangeType::Modified && $itemDiff->percentageDelta < 0.0) {
+            $checkName = 'quality-notes/coverage-regression';
+
+            return $this->buildFinding(
+                description: sprintf(
+                    'Test coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
+                    $itemDiff->name,
+                    abs($itemDiff->percentageDelta),
+                    $itemDiff->baseline->percentage ?? 0.0,
+                    $itemDiff->current->percentage ?? 0.0,
+                ),
+                checkName: $checkName,
+                severity: abs($itemDiff->percentageDelta) >= 10.0 ? 'major' : 'minor',
+                path: $path,
+                line: $line,
+                seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
+                seedCounts: $seedCounts,
+            );
+        }
+
+        return null;
     }
 
     /**
@@ -199,7 +232,8 @@ final readonly class GitLabCodeQualityFormatter
             }
 
             $location = $diff->metadata->resolveLocation($itemDiff->name);
-            if ($location === null) {
+            $path = $location !== null ? $this->normalizeRepositoryPath($location->path) : null;
+            if ($location === null || $path === null) {
                 continue;
             }
 
@@ -213,9 +247,9 @@ final readonly class GitLabCodeQualityFormatter
                 ),
                 checkName: $checkName,
                 severity: abs($itemDiff->percentageDelta) >= 10.0 ? 'major' : 'minor',
-                path: $location->path,
+                path: $path,
                 line: $location->line,
-                seed: sprintf('%s|%s|%s', $checkName, $location->path, $itemDiff->name),
+                seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
                 seedCounts: $seedCounts,
             );
         }
@@ -260,5 +294,24 @@ final readonly class GitLabCodeQualityFormatter
         return $hotspot->itemKey === $hotspot->path
             ? $hotspot->methodName . '()'
             : sprintf('%s::%s()', $hotspot->itemKey, $hotspot->methodName);
+    }
+
+    private function normalizeRepositoryPath(string $path): ?string
+    {
+        $normalized = str_replace('\\', '/', trim($path));
+        while (str_starts_with($normalized, './')) {
+            $normalized = substr($normalized, 2);
+        }
+
+        if (
+            $normalized === ''
+            || str_starts_with($normalized, '/')
+            || preg_match('/^[a-zA-Z]:/', $normalized) === 1
+            || in_array('..', explode('/', $normalized), true)
+        ) {
+            return null;
+        }
+
+        return $normalized;
     }
 }

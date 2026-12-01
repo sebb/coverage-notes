@@ -240,4 +240,38 @@ final class CloverParserTest extends TestCase
         self::assertSame(42.0, $bothNonNull->maxCrap);
         self::assertSame(2, $bothNonNull->crapHotspots);
     }
+
+    public function testCollectsExactCrapHotspotLinesAndEnforcesStrictCrapThresholdBoundary(): void
+    {
+        $xml = <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/app/src/BoundaryCrap.php">
+              <class name="App\BoundaryCrap" namespace="App">
+                <metrics statements="20" coveredstatements="10"/>
+              </class>
+              <line num="14" type="method" name="atThreshold" complexity="5" crap="30.0" count="0"/>
+              <line num="29" type="method" name="justAboveThreshold" complexity="5" crap="30.01" count="0"/>
+              <metrics statements="20" coveredstatements="10"/>
+            </file>
+            <metrics statements="20" coveredstatements="10"/>
+          </project>
+        </coverage>
+        XML;
+
+        $summary = (new CloverParser())->parseXml($xml, '/app');
+
+        self::assertSame(1, $summary->items['App\BoundaryCrap']->crapHotspots);
+        self::assertArrayHasKey('App\BoundaryCrap', $summary->metadata->itemLocations);
+        self::assertSame('src/BoundaryCrap.php', $summary->metadata->itemLocations['App\BoundaryCrap']->path);
+
+        self::assertCount(1, $summary->metadata->crapHotspots);
+        $hotspot = $summary->metadata->crapHotspots[0];
+        self::assertSame('App\BoundaryCrap', $hotspot->itemKey);
+        self::assertSame('justAboveThreshold', $hotspot->methodName);
+        self::assertSame('src/BoundaryCrap.php', $hotspot->path);
+        self::assertSame(29, $hotspot->line);
+        self::assertSame(30.01, $hotspot->value);
+    }
 }

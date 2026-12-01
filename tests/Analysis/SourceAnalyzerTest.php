@@ -268,4 +268,111 @@ final class SourceAnalyzerTest extends TestCase
         self::assertSame(1, $oneLine);
         self::assertSame(5, $multiLine);
     }
+
+    public function testCollectsExactDeclarationLinesAndEnforcesStrictCognitiveThresholdBoundary(): void
+    {
+        // Class starts at line 9; boundary15 has cognitive complexity 15 (not a hotspot),
+        // above16 has cognitive complexity 16 (hotspot at line 27).
+        file_put_contents($this->tempDir . '/src/BoundaryClass.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+// Leading comment before class declaration
+
+final class BoundaryClass
+{
+    public function boundary15(bool $a, bool $b, bool $c, bool $d, bool $e): int
+    {
+        if ($a) {
+            if ($b) {
+                if ($c) {
+                    if ($d) {
+                        if ($e) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    public function above16(bool $a, bool $b, bool $c, bool $d, bool $e, bool $f): int
+    {
+        if ($a) {
+            if ($b) {
+                if ($c) {
+                    if ($d) {
+                        if ($e) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+        if ($f) {
+            return 2;
+        }
+
+        return 0;
+    }
+}
+PHP);
+
+        // Procedural function hotspot at line 5
+        file_put_contents($this->tempDir . '/src/procedural_hotspot.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+function proceduralAbove15(bool $a, bool $b, bool $c, bool $d, bool $e, bool $f): int
+{
+    if ($a) {
+        if ($b) {
+            if ($c) {
+                if ($d) {
+                    if ($e) {
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    if ($f) {
+        return 2;
+    }
+
+    return 0;
+}
+PHP);
+
+        $result = (new SourceAnalyzer())->analyze(['src/BoundaryClass.php', 'src/procedural_hotspot.php'], $this->tempDir);
+
+        self::assertArrayHasKey('App\BoundaryClass', $result->metadata->itemLocations);
+        self::assertSame('src/BoundaryClass.php', $result->metadata->itemLocations['App\BoundaryClass']->path);
+        self::assertSame(9, $result->metadata->itemLocations['App\BoundaryClass']->line);
+
+        self::assertSame(1, $result->complexity->items['App\BoundaryClass']->cognitive->hotspots);
+        self::assertCount(2, $result->metadata->cognitiveHotspots);
+
+        $hotspotsByMethod = [];
+        foreach ($result->metadata->cognitiveHotspots as $hotspot) {
+            $hotspotsByMethod[$hotspot->methodName] = $hotspot;
+        }
+
+        self::assertArrayNotHasKey('boundary15', $hotspotsByMethod);
+        self::assertArrayHasKey('above16', $hotspotsByMethod);
+        self::assertSame('src/BoundaryClass.php', $hotspotsByMethod['above16']->path);
+        self::assertSame(28, $hotspotsByMethod['above16']->line);
+        self::assertSame(16.0, $hotspotsByMethod['above16']->value);
+
+        self::assertArrayHasKey('proceduralAbove15', $hotspotsByMethod);
+        self::assertSame('src/procedural_hotspot.php', $hotspotsByMethod['proceduralAbove15']->path);
+        self::assertSame(5, $hotspotsByMethod['proceduralAbove15']->line);
+        self::assertSame(16.0, $hotspotsByMethod['proceduralAbove15']->value);
+    }
 }

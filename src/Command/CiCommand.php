@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
+use InvalidArgumentException;
 use Sebb\QualityNotes\Ci\CiContext;
 use Sebb\QualityNotes\Ci\CiContextResolver;
 use Sebb\QualityNotes\Ci\CiMode;
@@ -119,6 +120,9 @@ final readonly class CiCommand
         $shouldRecord = $mode === CiMode::Record || ($mode === CiMode::Auto && $context->isDefaultBranchPush);
 
         try {
+            if (!$shouldCompare && $gitlabCodequality !== null) {
+                throw new InvalidArgumentException('--gitlab-codequality cannot be used with --mode=record.');
+            }
             if ($shouldCompare) {
                 $gates->validate($clover !== null, $source !== []);
             }

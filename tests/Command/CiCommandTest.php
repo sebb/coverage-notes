@@ -205,6 +205,32 @@ final class CiCommandTest extends TestCase
         self::assertSame(3, $decoded[0]['location']['lines']['begin']);
     }
 
+    public function testCiRejectsGitLabCodeQualityInRecordMode(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Add Sample']);
+
+        $clover = $this->git->repoDir . '/coverage.xml';
+        file_put_contents($clover, $this->buildCloverXml(10, 10));
+
+        $reportPath = $this->git->rootDir . '/record-mode-report.json';
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'record',
+            '--no-fetch' => true,
+            '--no-push' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        self::assertStringContainsString('--gitlab-codequality cannot be used with --mode=record.', $ciTester->getErrorOutput());
+        self::assertFileDoesNotExist($reportPath);
+    }
+
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void
     {
         file_put_contents($this->git->repoDir . '/file.txt', "v1\n");

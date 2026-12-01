@@ -223,6 +223,76 @@ final class GitLabCodeQualityFormatterTest extends TestCase
         );
     }
 
+    public function testSkipsNonRepositoryRelativePathsAndNormalizesDotSlashPaths(): void
+    {
+        $metadata = new SourceMetadata(
+            itemLocations: [
+                'App\OutsideUnix' => new ItemLocation('/tmp/outside/Outside.php', 5),
+                'App\OutsideWindows' => new ItemLocation('C:\outside\Outside.php', 5),
+                'App\OutsideUnc' => new ItemLocation('//server/share/File.php', 5),
+                'App\ParentEscape' => new ItemLocation('../outside/File.php', 5),
+                'App\EmptyPath' => new ItemLocation('', 5),
+                'App\ValidDotSlash' => new ItemLocation('./src/Valid.php', 12),
+            ],
+            cognitiveHotspots: [
+                new MethodHotspot('App\OutsideUnix', 'run', '/tmp/outside/Outside.php', 10, 20.0),
+                new MethodHotspot('App\OutsideWindows', 'run', 'C:\outside\Outside.php', 10, 20.0),
+                new MethodHotspot('App\OutsideUnc', 'run', '//server/share/File.php', 10, 20.0),
+                new MethodHotspot('App\ParentEscape', 'run', '../outside/File.php', 10, 20.0),
+                new MethodHotspot('App\EmptyPath', 'run', '', 10, 20.0),
+                new MethodHotspot('App\ValidDotSlash', 'run', './src/Valid.php', 25, 18.0),
+            ],
+            crapHotspots: [
+                new MethodHotspot('App\OutsideUnix', 'run', '/tmp/outside/Outside.php', 10, 40.0),
+                new MethodHotspot('App\OutsideWindows', 'run', 'C:\outside\Outside.php', 10, 40.0),
+                new MethodHotspot('App\OutsideUnc', 'run', '//server/share/File.php', 10, 40.0),
+                new MethodHotspot('App\ParentEscape', 'run', '../outside/File.php', 10, 40.0),
+                new MethodHotspot('App\EmptyPath', 'run', '', 10, 40.0),
+                new MethodHotspot('App\ValidDotSlash', 'run', './src/Valid.php', 25, 35.0),
+            ],
+        );
+
+        $coverageDiff = new CoverageDiff(
+            current: new CoverageSummary(new ItemMetrics(100, 50, maxCrap: 40.0, crapHotspots: 6)),
+            changedItems: [
+                'App\OutsideUnix' => new ItemDiff('App\OutsideUnix', ItemChangeType::Added, null, new ItemMetrics(10, 0)),
+                'App\OutsideWindows' => new ItemDiff('App\OutsideWindows', ItemChangeType::Modified, new ItemMetrics(10, 10), new ItemMetrics(10, 5)),
+                'App\OutsideUnc' => new ItemDiff('App\OutsideUnc', ItemChangeType::Added, null, new ItemMetrics(10, 0)),
+                'App\ParentEscape' => new ItemDiff('App\ParentEscape', ItemChangeType::Modified, new ItemMetrics(10, 10), new ItemMetrics(10, 5)),
+                'App\EmptyPath' => new ItemDiff('App\EmptyPath', ItemChangeType::Added, null, new ItemMetrics(10, 0)),
+                '/outside/procedural.php' => new ItemDiff('/outside/procedural.php', ItemChangeType::Added, null, new ItemMetrics(10, 0)),
+                'App\ValidDotSlash' => new ItemDiff('App\ValidDotSlash', ItemChangeType::Modified, new ItemMetrics(10, 10), new ItemMetrics(10, 8)),
+            ],
+        );
+
+        $typesDiff = new TypeCoverageDiff(
+            current: new TypeCoverageSummary(TypeCoverageMetrics::empty()),
+            changedItems: [
+                'App\OutsideUnix' => new TypeCoverageItemDiff('App\OutsideUnix', ItemChangeType::Modified, new TypeBucket(10, 10), new TypeBucket(5, 10)),
+                'App\OutsideWindows' => new TypeCoverageItemDiff('App\OutsideWindows', ItemChangeType::Modified, new TypeBucket(10, 10), new TypeBucket(5, 10)),
+                'App\OutsideUnc' => new TypeCoverageItemDiff('App\OutsideUnc', ItemChangeType::Modified, new TypeBucket(10, 10), new TypeBucket(5, 10)),
+                'App\ParentEscape' => new TypeCoverageItemDiff('App\ParentEscape', ItemChangeType::Modified, new TypeBucket(10, 10), new TypeBucket(5, 10)),
+                'App\EmptyPath' => new TypeCoverageItemDiff('App\EmptyPath', ItemChangeType::Modified, new TypeBucket(10, 10), new TypeBucket(5, 10)),
+                '/outside/procedural.php' => new TypeCoverageItemDiff('/outside/procedural.php', ItemChangeType::Modified, new TypeBucket(10, 10), new TypeBucket(5, 10)),
+                'App\ValidDotSlash' => new TypeCoverageItemDiff('App\ValidDotSlash', ItemChangeType::Modified, new TypeBucket(10, 10), new TypeBucket(9, 10)),
+            ],
+        );
+
+        $diff = new QualityDiff(
+            coverage: $coverageDiff,
+            complexity: new ComplexityDiff(new ComplexitySummary(new ComplexityProjectMetrics(1, 1, 1, 10, new ComplexityDistribution(1, 1.0, 1), new ComplexityDistribution(18, 18.0, 18, 1)))),
+            types: $typesDiff,
+            metadata: $metadata,
+        );
+
+        $decoded = $this->decodeFindings((new GitLabCodeQualityFormatter())->format($diff));
+
+        self::assertCount(4, $decoded);
+        foreach ($decoded as $finding) {
+            self::assertSame('src/Valid.php', $finding['location']['path']);
+        }
+    }
+
     /**
      * @return list<array{description: string, check_name: string, fingerprint: string, severity: string, location: array{path: string, lines: array{begin: int}}}>
      */

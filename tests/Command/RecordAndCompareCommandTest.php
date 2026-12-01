@@ -690,6 +690,78 @@ PHP);
         self::assertStringContainsString('Failed to write GitLab Code Quality report', $compareTester->getErrorOutput());
     }
 
+    public function testCompareSkipsOutOfWorkspaceFilesInGitLabCodeQualityReport(): void
+    {
+        file_put_contents($this->git->repoDir . '/README.md', "# Demo\n");
+        $this->git->runGit(['add', 'README.md']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $outsideDir = $this->git->rootDir . '/outside';
+        mkdir($outsideDir, 0777, true);
+        $outsideFile = $outsideDir . '/Outside.php';
+        file_put_contents($outsideFile, <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+final class Outside
+{
+    public function complex(int $a, int $b, int $c, int $d, int $e): int
+    {
+        if ($a > 0) {
+            if ($b > 0) {
+                if ($c > 0) {
+                    if ($d > 0) {
+                        if ($e > 0) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        return 0;
+    }
+}
+PHP);
+
+        $outsideClover = $this->git->rootDir . '/outside-clover.xml';
+        file_put_contents($outsideClover, <<<XML
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="{$outsideFile}">
+              <class name="App\\Outside" namespace="App">
+                <metrics statements="10" coveredstatements="0"/>
+              </class>
+              <line num="9" type="method" name="complex" complexity="6" crap="42.0" count="0"/>
+              <metrics statements="10" coveredstatements="0"/>
+            </file>
+            <metrics statements="10" coveredstatements="0"/>
+          </project>
+        </coverage>
+        XML);
+
+        $reportPath = $this->git->rootDir . '/outside-report.json';
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $exitCode = $compareTester->execute([
+            '--clover' => $outsideClover,
+            '--source' => [$outsideDir],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertFileExists($reportPath);
+        self::assertSame("[]\n", file_get_contents($reportPath));
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML
