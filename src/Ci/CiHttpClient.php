@@ -7,16 +7,16 @@ namespace Sebb\QualityNotes\Ci;
 use RuntimeException;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
-use Symfony\Contracts\HttpClient\HttpClientInterface as SymfonyHttpClientInterface;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final readonly class CiHttpClient
 {
     public const int DEFAULT_MAX_RESPONSE_BYTES = 5_242_880;
 
-    private SymfonyHttpClientInterface $client;
+    private HttpClientInterface $client;
 
     public function __construct(
-        ?SymfonyHttpClientInterface $client = null,
+        ?HttpClientInterface $client = null,
         private int $maxResponseBytes = self::DEFAULT_MAX_RESPONSE_BYTES,
     ) {
         $this->client = $client ?? HttpClient::create([
