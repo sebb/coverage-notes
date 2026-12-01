@@ -12,8 +12,10 @@ use Sebb\QualityNotes\Diff\TypeCoverageDiffer;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
+use Sebb\QualityNotes\Report\GitLabCodeQualityFormatter;
 use Sebb\QualityNotes\Report\JsonFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Report\ReportFileWriter;
 use Sebb\QualityNotes\Report\ReportFormat;
 use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -41,6 +43,8 @@ final readonly class CompareCommand
         TypeCoverageDiffer $typeCoverageDiffer = new TypeCoverageDiffer(),
         private SnapshotAssembler $snapshotAssembler = new SnapshotAssembler(),
         ?QualityComparator $comparator = null,
+        private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter = new GitLabCodeQualityFormatter(),
+        private ReportFileWriter $fileWriter = new ReportFileWriter(),
     ) {
         $this->comparator = $comparator ?? new QualityComparator($differ, $complexityDiffer, $typeCoverageDiffer);
     }
@@ -84,6 +88,8 @@ final readonly class CompareCommand
         ?float $maxCrap = null,
         #[Option(description: 'Highlight newly added files with coverage below this percentage (default: 0, flags 0% files)')]
         ?float $newFileCoverageThreshold = null,
+        #[Option(description: 'Write a GitLab Code Quality (CodeClimate JSON) report to a file')]
+        ?string $gitlabCodequality = null,
     ): int {
         $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
@@ -128,6 +134,20 @@ final readonly class CompareCommand
             ReportFormat::Markdown => $output->write($this->markdownFormatter->format($qualityDiff, $effectiveNewFileCoverageThreshold)),
             ReportFormat::Json => $output->write($this->jsonFormatter->format($qualityDiff)),
         };
+
+        if ($gitlabCodequality !== null) {
+            try {
+                $this->fileWriter->write(
+                    $gitlabCodequality,
+                    $this->gitLabCodeQualityFormatter->format($qualityDiff, $effectiveNewFileCoverageThreshold),
+                    'GitLab Code Quality report',
+                );
+            } catch (Throwable $e) {
+                $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
+
+                return Command::FAILURE;
+            }
+        }
 
         $gateFailure = $gates->evaluate($qualityDiff);
 

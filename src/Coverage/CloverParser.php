@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Coverage;
 
 use InvalidArgumentException;
+use Sebb\QualityNotes\Snapshot\ItemLocation;
+use Sebb\QualityNotes\Snapshot\MethodHotspot;
+use Sebb\QualityNotes\Snapshot\SourceMetadata;
 use SimpleXMLElement;
 
 final readonly class CloverParser
@@ -36,22 +39,29 @@ final readonly class CloverParser
             : null;
 
         $items = [];
+        $itemLocations = [];
+        $crapHotspots = [];
         $projectMaxCrap = null;
         $projectCrapHotspots = null;
         $fileNodes = $xml->xpath('//file') ?: [];
 
         foreach ($fileNodes as $fileNode) {
-            $metrics = $this->extractFileItem($fileNode);
-            if ($metrics === null) {
+            $relativePath = $this->resolveRelativePath($fileNode, $normalizedRoot);
+            $key = $this->resolveItemKey($fileNode, $relativePath);
+            $extracted = $this->extractFileItem($fileNode, $key, $relativePath);
+            if ($extracted === null) {
                 continue;
             }
+
+            [$metrics, $fileHotspots] = $extracted;
 
             if ($metrics->maxCrap !== null) {
                 $projectMaxCrap = max($projectMaxCrap ?? $metrics->maxCrap, $metrics->maxCrap);
                 $projectCrapHotspots = ($projectCrapHotspots ?? 0) + ($metrics->crapHotspots ?? 0);
             }
 
-            $key = $this->resolveItemKey($fileNode, $normalizedRoot);
+            $itemLocations[$key] ??= new ItemLocation($relativePath, 1);
+            array_push($crapHotspots, ...$fileHotspots);
             $items[$key] = isset($items[$key])
                 ? $items[$key]->add($metrics)
                 : $metrics;
@@ -67,6 +77,10 @@ final readonly class CloverParser
                 crapHotspots: $projectCrapHotspots,
             ),
             items: $items,
+            metadata: new SourceMetadata(
+                itemLocations: $itemLocations,
+                crapHotspots: $crapHotspots,
+            ),
         );
     }
 
@@ -90,7 +104,10 @@ final readonly class CloverParser
         return $xml;
     }
 
-    private function extractFileItem(SimpleXMLElement $fileNode): ?ItemMetrics
+    /**
+     * @return ?array{ItemMetrics, list<MethodHotspot>}
+     */
+    private function extractFileItem(SimpleXMLElement $fileNode, string $itemKey, string $relativePath): ?array
     {
         if (!isset($fileNode->metrics)) {
             return null;
@@ -101,24 +118,28 @@ final readonly class CloverParser
             return null;
         }
 
-        [$maxCrap, $hotspots] = $this->extractCrapMetrics($fileNode);
+        [$maxCrap, $hotspots, $methodHotspots] = $this->extractCrapMetrics($fileNode, $itemKey, $relativePath);
 
-        return new ItemMetrics(
-            statements: $statements,
-            covered: (int) $fileNode->metrics['coveredstatements'],
-            maxCrap: $maxCrap,
-            crapHotspots: $hotspots,
-        );
+        return [
+            new ItemMetrics(
+                statements: $statements,
+                covered: (int) $fileNode->metrics['coveredstatements'],
+                maxCrap: $maxCrap,
+                crapHotspots: $hotspots,
+            ),
+            $methodHotspots,
+        ];
     }
 
     /**
-     * @return array{?float, ?int}
+     * @return array{?float, ?int, list<MethodHotspot>}
      */
-    private function extractCrapMetrics(SimpleXMLElement $fileNode): array
+    private function extractCrapMetrics(SimpleXMLElement $fileNode, string $itemKey, string $relativePath): array
     {
         $maxCrap = null;
         $hotspots = 0;
         $hasCrap = false;
+        $methodHotspots = [];
 
         foreach ($fileNode->line as $lineNode) {
             if ((string) $lineNode['type'] !== 'method') {
@@ -135,13 +156,21 @@ final readonly class CloverParser
             $maxCrap = $maxCrap === null ? $crap : max($maxCrap, $crap);
             if ($crap > ItemMetrics::CRAP_HOTSPOT_THRESHOLD) {
                 ++$hotspots;
+                $methodName = trim((string) $lineNode['name']);
+                $methodHotspots[] = new MethodHotspot(
+                    itemKey: $itemKey,
+                    methodName: $methodName !== '' ? $methodName : 'method',
+                    path: $relativePath,
+                    line: max(1, (int) $lineNode['num']),
+                    value: $crap,
+                );
             }
         }
 
-        return $hasCrap ? [$maxCrap, $hotspots] : [null, null];
+        return $hasCrap ? [$maxCrap, $hotspots, $methodHotspots] : [null, null, []];
     }
 
-    private function resolveItemKey(SimpleXMLElement $fileNode, ?string $normalizedRoot): string
+    private function resolveItemKey(SimpleXMLElement $fileNode, string $relativePath): string
     {
         if (count($fileNode->class) === 1) {
             $className = trim((string) $fileNode->class[0]['name']);
@@ -150,6 +179,11 @@ final readonly class CloverParser
             }
         }
 
+        return $relativePath;
+    }
+
+    private function resolveRelativePath(SimpleXMLElement $fileNode, ?string $normalizedRoot): string
+    {
         $filePath = str_replace('\\', '/', (string) $fileNode['name']);
         if ($normalizedRoot !== null) {
             $realRoot = realpath(rtrim($normalizedRoot, '/'));

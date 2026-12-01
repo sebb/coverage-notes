@@ -67,8 +67,12 @@ final class CloverParserTest extends TestCase
         self::assertStringContainsString('"App\\\\Service\\\\PaymentService": {', $json);
         self::assertStringContainsString('"src/helpers.php": {', $json);
 
+        self::assertStringNotContainsString('"metadata"', $json);
+
         $rehydrated = $serializer->deserializeSnapshot($json);
-        self::assertEquals($snapshot, $rehydrated);
+        self::assertNotNull($rehydrated->coverage);
+        self::assertEquals($summary->project, $rehydrated->coverage->project);
+        self::assertEquals($summary->items, $rehydrated->coverage->items);
     }
 
     public function testParseFileReadsDiskAndThrowsForMissingFile(): void

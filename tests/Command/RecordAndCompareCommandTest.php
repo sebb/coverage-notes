@@ -615,6 +615,81 @@ final class RecordAndCompareCommandTest extends TestCase
         self::assertStringContainsString('require --clover', $compareTester->getDisplay());
     }
 
+    public function testCompareExportsGitLabCodeQualityReportEvenWhenGateFails(): void
+    {
+        mkdir($this->git->repoDir . '/src', 0777, true);
+        $sourceFile = $this->git->repoDir . '/src/Worker.php';
+        file_put_contents($sourceFile, <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App;
+final class Worker {
+    public function run(int $a, int $b, int $c, int $d): int {
+        if ($a > 0) {
+            if ($b > 0) {
+                if ($c > 0) {
+                    if ($d > 0) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        return $a + $b + $c + $d;
+    }
+}
+PHP);
+        $this->git->runGit(['add', 'src/Worker.php']);
+        $this->git->runGit(['commit', '-m', 'Add Worker']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/base-clover.xml';
+        file_put_contents($baseClover, $this->buildCloverXmlWithCrap(20, 18, 5.0));
+
+        $storage = new GitNotesStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+            '--clover' => $baseClover,
+            '--source' => [$sourceFile],
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        // Feature branch drops coverage and introduces CRAP hotspot > 30
+        $this->git->runGit(['checkout', '-b', 'feat/crap-drop']);
+        $headClover = $this->git->repoDir . '/head-clover.xml';
+        file_put_contents($headClover, $this->buildCloverXmlWithCrap(20, 10, 42.5));
+
+        $reportPath = $this->git->rootDir . '/gl/gl-code-quality-report.json';
+        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $exitCode = $compareTester->execute([
+            '--clover' => $headClover,
+            '--source' => [$sourceFile],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--max-drop' => '0',
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        self::assertFileExists($reportPath);
+
+        /** @var list<array{location: array{path: string}}> $decoded */
+        $decoded = json_decode((string) file_get_contents($reportPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotEmpty($decoded);
+        self::assertSame('src/Worker.php', $decoded[0]['location']['path']);
+
+        // Write failure returns Command::FAILURE cleanly
+        $writeFailExit = $compareTester->execute([
+            '--clover' => $headClover,
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $this->git->rootDir,
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $writeFailExit);
+        self::assertStringContainsString('Failed to write GitLab Code Quality report', $compareTester->getErrorOutput());
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML

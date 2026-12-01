@@ -32,6 +32,7 @@ final readonly class QualityComparator
             coverage: $this->compareCoverage($snapshot->coverage, $storage, $base, $strategy, $ref),
             complexity: $this->compareComplexity($snapshot->complexity, $storage, $base, $strategy, $ref),
             types: $this->compareTypes($snapshot->types, $storage, $base, $strategy, $ref),
+            metadata: $snapshot->metadata,
         );
     }
 

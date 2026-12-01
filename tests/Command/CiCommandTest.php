@@ -155,6 +155,56 @@ final class CiCommandTest extends TestCase
         self::assertCount(3, $calls);
     }
 
+    public function testGitLabMergeRequestExportsCodeQualityReport(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\ndeclare(strict_types=1);\nfinal class Sample { public function run(): int { return 1; } }\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/base-coverage.xml';
+        file_put_contents($baseClover, $this->buildCloverXml(100, 90));
+        $storage = new GitNotesStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+            '--clover' => $baseClover,
+            '--source' => [$this->git->repoDir . '/Sample.php'],
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        $this->git->runGit(['checkout', '-b', 'feat/cq']);
+        $headClover = $this->git->repoDir . '/head-coverage.xml';
+        file_put_contents($headClover, $this->buildCloverXml(100, 75));
+
+        $this->setEnv([
+            'GITLAB_CI' => 'true',
+            'CI_DEFAULT_BRANCH' => 'main',
+            'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => 'main',
+            'CI_MERGE_REQUEST_IID' => '99',
+        ]);
+
+        $cqPath = $this->git->rootDir . '/artifacts/gl-code-quality-report.json';
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $headClover,
+            '--source' => [$this->git->repoDir . '/Sample.php'],
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--max-drop' => '0',
+            '--gitlab-codequality' => $cqPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        self::assertFileExists($cqPath);
+        /** @var list<array{check_name: string, severity: string, location: array{path: string, lines: array{begin: int}}}> $decoded */
+        $decoded = json_decode((string) file_get_contents($cqPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertCount(1, $decoded);
+        self::assertSame('quality-notes/coverage-regression', $decoded[0]['check_name']);
+        self::assertSame('major', $decoded[0]['severity']);
+        self::assertSame('Sample.php', $decoded[0]['location']['path']);
+        self::assertSame(3, $decoded[0]['location']['lines']['begin']);
+    }
+
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void
     {
         file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
