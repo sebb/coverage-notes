@@ -99,7 +99,7 @@ In the default `auto` mode, the action:
 | :--- | :--- | :--- |
 | `mode` | `auto` | `auto`, `compare`, or `record` |
 | `clover-file` | `''` | Path to the Clover XML coverage report (optional) |
-| `clover-root` | `''` | Root path prefix to strip from Clover XML file paths (defaults to current working directory) |
+| `clover-root` | `''` | Root path prefix to strip from Clover XML file paths (defaults to config or `--workspace`) |
 | `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
 | `config` | `''` | Path to a `quality-notes.json` configuration file (optional) |
 | `base-branch` | `''` | Base branch name override (auto-detected from PR base or repository default branch) |

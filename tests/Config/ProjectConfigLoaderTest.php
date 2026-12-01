@@ -237,6 +237,7 @@ final class ProjectConfigLoaderTest extends TestCase
     {
         yield 'empty clover string' => ['{"clover": ""}', 'Configuration key "clover"'];
         yield 'empty cloverRoot string' => ['{"cloverRoot": ""}', 'Configuration key "cloverRoot"'];
+        yield 'relative cloverRoot' => ['{"cloverRoot": "app"}', 'must be an absolute path'];
         yield 'empty array root' => ['[]', 'must contain a JSON object at the root'];
         yield 'numeric key' => ['{"1": "src"}', 'Unknown key "1" in configuration'];
         yield 'empty array gates' => ['{"gates": []}', 'Configuration key "gates" in'];

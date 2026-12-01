@@ -25,6 +25,10 @@ final readonly class SnapshotAssembler
             throw new InvalidArgumentException('No metric inputs provided. Specify at least one collector option (e.g. --clover=coverage.xml or --source=src).');
         }
 
+        if ($cloverRoot !== null && !$this->isAbsolutePath($cloverRoot)) {
+            throw new InvalidArgumentException(sprintf('The --clover-root option "%s" must be an absolute path.', $cloverRoot));
+        }
+
         $coverage = $clover !== null ? $this->parser->parseFile($clover, $cloverRoot ?? $workspace) : null;
         $analysis = $source !== [] ? $this->sourceAnalyzer->analyze($source, $workspace) : null;
         $metadata = ($analysis->metadata ?? new SourceMetadata())
@@ -36,5 +40,12 @@ final readonly class SnapshotAssembler
             types: $analysis?->types,
             metadata: $metadata,
         );
+    }
+
+    private function isAbsolutePath(string $path): bool
+    {
+        $trimmed = trim($path);
+
+        return $trimmed !== '' && (str_starts_with($trimmed, '/') || preg_match('/^[a-zA-Z]:[\/\\\\]/', $trimmed) === 1);
     }
 }

@@ -74,7 +74,7 @@ final readonly class ProjectConfigLoader
 
         return new ProjectConfig(
             clover: $this->parseNullableString($data['clover'] ?? null, 'clover', $configPath),
-            cloverRoot: $this->parseNullableString($data['cloverRoot'] ?? null, 'cloverRoot', $configPath),
+            cloverRoot: $this->parseNullableAbsolutePath($data['cloverRoot'] ?? null, 'cloverRoot', $configPath),
             source: $this->parseSource($data['source'] ?? null, $configPath),
             ref: $this->parseNullableString($data['ref'] ?? null, 'ref', $configPath),
             remote: $this->parseNullableString($data['remote'] ?? null, 'remote', $configPath),
@@ -142,6 +142,16 @@ final readonly class ProjectConfigLoader
                 throw new InvalidArgumentException(sprintf('Unknown key "%s" in %s (%s).', (string) $key, $section, $configPath));
             }
         }
+    }
+
+    private function parseNullableAbsolutePath(mixed $value, string $key, string $configPath): ?string
+    {
+        $raw = $this->parseNullableString($value, $key, $configPath);
+        if ($raw !== null && !$this->isAbsolutePath($raw)) {
+            throw new InvalidArgumentException(sprintf('Configuration key "%s" in "%s" must be an absolute path.', $key, $configPath));
+        }
+
+        return $raw;
     }
 
     private function parseNullableString(mixed $value, string $key, string $configPath): ?string

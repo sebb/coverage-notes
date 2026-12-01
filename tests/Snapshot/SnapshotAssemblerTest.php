@@ -154,4 +154,12 @@ final class SnapshotAssemblerTest extends TestCase
         self::assertArrayHasKey('src/helpers.php', $snapshot->complexity->items);
         self::assertSame('src/helpers.php', $snapshot->metadata->itemLocations['src/helpers.php']->path ?? null);
     }
+
+    public function testThrowsWhenCloverRootIsNotAbsolute(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must be an absolute path');
+
+        $this->createAssembler()->collect(null, ['src'], $this->tempDir, 'app');
+    }
 }
