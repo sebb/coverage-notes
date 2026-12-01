@@ -19,8 +19,8 @@ final readonly class GitNotesStorage
     public const int DEFAULT_MAX_WALK_BACK = 50;
 
     public function __construct(
+        private QualitySerializer $serializer,
         private ?string $workingDirectory = null,
-        private QualitySerializer $serializer = new QualitySerializer(),
     ) {
     }
 

@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\Analysis;
 
 use InvalidArgumentException;
+use PhpParser\NodeFinder;
 use PhpParser\Parser;
+use PhpParser\ParserFactory;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Sebb\QualityNotes\Analysis\CognitiveComplexityCalculator;
+use Sebb\QualityNotes\Analysis\CyclomaticComplexityCalculator;
 use Sebb\QualityNotes\Analysis\SourceAnalyzer;
+use Sebb\QualityNotes\Analysis\TypeCoverageCalculator;
 use Symfony\Component\Process\Process;
 
 final class SourceAnalyzerTest extends TestCase
@@ -27,6 +32,19 @@ final class SourceAnalyzerTest extends TestCase
         if (is_dir($this->tempDir)) {
             (new Process(['rm', '-rf', $this->tempDir]))->run();
         }
+    }
+
+    private function createAnalyzer(?Parser $parser = null): SourceAnalyzer
+    {
+        $nodeFinder = new NodeFinder();
+
+        return new SourceAnalyzer(
+            new CyclomaticComplexityCalculator(),
+            new CognitiveComplexityCalculator(),
+            new TypeCoverageCalculator($nodeFinder),
+            $nodeFinder,
+            $parser ?? (new ParserFactory())->createForNewestSupportedVersion(),
+        );
     }
 
     public function testAnalyzesDirectoriesFilesExcludesVendorAndCountsHotspots(): void
@@ -84,7 +102,7 @@ final class SourceAnalyzerTest extends TestCase
         class Ignored { public function f() { if (true) { if (false) {} } } }
         PHP);
 
-        $analyzer = new SourceAnalyzer();
+        $analyzer = $this->createAnalyzer();
         $result = $analyzer->analyze(['src'], $this->tempDir);
 
         $complexity = $result->complexity;
@@ -124,14 +142,14 @@ final class SourceAnalyzerTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('does not exist');
-        (new SourceAnalyzer())->analyze(['nonexistent-dir'], $this->tempDir);
+        $this->createAnalyzer()->analyze(['nonexistent-dir'], $this->tempDir);
     }
 
     public function testThrowsWhenSourcePathsEmpty(): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('At least one source path must be provided.');
-        (new SourceAnalyzer())->analyze([], $this->tempDir);
+        $this->createAnalyzer()->analyze([], $this->tempDir);
     }
 
     public function testHandlesAbstractMethodsFunctionHotspotsAndNullWorkspaceRoot(): void
@@ -175,7 +193,7 @@ final class SourceAnalyzerTest extends TestCase
         }
         PHP);
 
-        $analyzer = new SourceAnalyzer();
+        $analyzer = $this->createAnalyzer();
 
         // Non-canonical workspace root exercises realpath prefix resolution
         $nonCanonicalRoot = $this->tempDir . '/src/..';
@@ -198,7 +216,7 @@ final class SourceAnalyzerTest extends TestCase
         $parser = $this->createStub(Parser::class);
         $parser->method('parse')->willReturn(null);
 
-        $analyzer = new SourceAnalyzer(parser: $parser);
+        $analyzer = $this->createAnalyzer($parser);
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Failed to parse PHP file');
@@ -247,7 +265,7 @@ final class SourceAnalyzerTest extends TestCase
         }
         PHP);
 
-        $result = (new SourceAnalyzer())->analyze(['src/Multi.php'], $this->tempDir);
+        $result = $this->createAnalyzer()->analyze(['src/Multi.php'], $this->tempDir);
 
         // Multiple classes in one file fall back to relative file path
         self::assertArrayHasKey('src/Multi.php', $result->complexity->items);
@@ -263,8 +281,8 @@ final class SourceAnalyzerTest extends TestCase
         file_put_contents($this->tempDir . '/src/OneLine.php', "<?php\n\$x = 'abc';\n");
         file_put_contents($this->tempDir . '/src/MultiLineStr.php', "<?php\n\$x = <<<TXT\na\nb\nc\nTXT;\n");
 
-        $oneLine = (new SourceAnalyzer())->analyze(['src/OneLine.php'], $this->tempDir)->complexity->project->ncloc;
-        $multiLine = (new SourceAnalyzer())->analyze(['src/MultiLineStr.php'], $this->tempDir)->complexity->project->ncloc;
+        $oneLine = $this->createAnalyzer()->analyze(['src/OneLine.php'], $this->tempDir)->complexity->project->ncloc;
+        $multiLine = $this->createAnalyzer()->analyze(['src/MultiLineStr.php'], $this->tempDir)->complexity->project->ncloc;
         self::assertSame(1, $oneLine);
         self::assertSame(5, $multiLine);
     }
@@ -350,7 +368,7 @@ function proceduralAbove15(bool $a, bool $b, bool $c, bool $d, bool $e, bool $f)
 }
 PHP);
 
-        $result = (new SourceAnalyzer())->analyze(['src/BoundaryClass.php', 'src/procedural_hotspot.php'], $this->tempDir);
+        $result = $this->createAnalyzer()->analyze(['src/BoundaryClass.php', 'src/procedural_hotspot.php'], $this->tempDir);
 
         self::assertArrayHasKey('App\BoundaryClass', $result->metadata->itemLocations);
         self::assertSame('src/BoundaryClass.php', $result->metadata->itemLocations['App\BoundaryClass']->path);

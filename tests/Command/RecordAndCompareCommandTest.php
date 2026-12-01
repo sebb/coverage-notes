@@ -5,18 +5,14 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
-use Sebb\QualityNotes\Command\CompareCommand;
-use Sebb\QualityNotes\Command\HistoryCommand;
-use Sebb\QualityNotes\Command\RecordCommand;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
-use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
+use Sebb\QualityNotes\Tests\Support\TestContainerFactory;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\CommandTester;
 
 final class RecordAndCompareCommandTest extends TestCase
 {
@@ -44,8 +40,8 @@ final class RecordAndCompareCommandTest extends TestCase
         $clover1 = $this->git->repoDir . '/coverage-1.xml';
         file_put_contents($clover1, $this->buildCloverXml(100, 80));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         $exitCode = $recordTester->execute([
             '--clover' => $clover1,
             '--workspace' => $this->git->repoDir,
@@ -113,7 +109,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $cloverCurrent = $this->git->repoDir . '/coverage-current.xml';
         file_put_contents($cloverCurrent, $this->buildCloverXml(100, 85));
 
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $markdownExit = $compareTester->execute([
             '--clover' => $cloverCurrent,
             '--base' => 'origin/main',
@@ -187,8 +183,8 @@ final class RecordAndCompareCommandTest extends TestCase
         $clover = $this->git->repoDir . '/coverage.xml';
         file_put_contents($clover, $this->buildCloverXml(50, 40));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
 
         // Missing collector option fails clearly
         $noCollectorRecordExit = $recordTester->execute([
@@ -253,7 +249,7 @@ final class RecordAndCompareCommandTest extends TestCase
         self::assertStringContainsString('Could not resolve Git reference', $recordTester->getDisplay());
 
         // Compare without collector option or with missing clover file fails cleanly
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $noCollectorCompareExit = $compareTester->execute([
             '--workspace' => $this->git->repoDir,
         ]);
@@ -276,9 +272,9 @@ final class RecordAndCompareCommandTest extends TestCase
         $clover = $this->git->repoDir . '/coverage.xml';
         file_put_contents($clover, $this->buildCloverXml(10, 8));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         $recordExit = $recordTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->git->repoDir,
@@ -287,7 +283,7 @@ final class RecordAndCompareCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $recordExit);
         self::assertStringContainsString('Failed to synchronize quality notes from remote "nonexistent-remote".', $recordTester->getDisplay());
 
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $compareExit = $compareTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->git->repoDir,
@@ -296,7 +292,7 @@ final class RecordAndCompareCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $compareExit);
         self::assertStringContainsString('Failed to synchronize quality notes from remote "nonexistent-remote".', $compareTester->getDisplay());
 
-        $historyTester = new CommandTester(new HistoryCommand($storage));
+        $historyTester = TestContainerFactory::createCommandTester('history', $storage);
         $historyExit = $historyTester->execute([
             '--remote' => 'nonexistent-remote',
         ]);
@@ -311,7 +307,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $this->git->runGit(['commit', '-m', 'Commit 1 v1 coverage']);
         $commit1Sha = $this->git->runGit(['rev-parse', 'HEAD']);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $storage->recordNote(
             new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
             $commit1Sha,
@@ -329,7 +325,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $cloverCurrent = $this->git->repoDir . '/coverage-current.xml';
         file_put_contents($cloverCurrent, $this->buildCloverXml(100, 85));
 
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $compareExit = $compareTester->execute([
             '--clover' => $cloverCurrent,
             '--base' => 'origin/main',
@@ -359,14 +355,14 @@ final class RecordAndCompareCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $noBaselineExit);
         self::assertStringContainsString('no baseline note found', $compareTester->getDisplay());
 
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         $recordExit = $recordTester->execute([
             '--clover' => $cloverCurrent,
             '--workspace' => $this->git->repoDir,
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $recordExit);
-        $recorded = (new GitNotesStorage($this->git->repoDir))->readNote($commit3Sha);
+        $recorded = TestContainerFactory::createStorage($this->git->repoDir)->readNote($commit3Sha);
         self::assertNotNull($recorded?->coverage);
         self::assertSame(85.0, $recorded->coverage->project->percentage);
     }
@@ -394,8 +390,8 @@ final class RecordAndCompareCommandTest extends TestCase
         $cloverBase = $this->git->repoDir . '/clover-base.xml';
         file_put_contents($cloverBase, $this->buildCloverXmlWithCrap(100, 80, 12.0));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         $baseRecordExit = $recordTester->execute([
             '--clover' => $cloverBase,
             '--source' => ['src'],
@@ -434,7 +430,7 @@ final class RecordAndCompareCommandTest extends TestCase
         $cloverCurr = $this->git->repoDir . '/clover-curr.xml';
         file_put_contents($cloverCurr, $this->buildCloverXmlWithCrap(100, 82, 42.0));
 
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $mdExit = $compareTester->execute([
             '--clover' => $cloverCurr,
             '--source' => ['src'],
@@ -490,7 +486,7 @@ final class RecordAndCompareCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $sourceOnlyExit);
-        $featNote = (new GitNotesStorage($this->git->repoDir))->readNote('HEAD');
+        $featNote = TestContainerFactory::createStorage($this->git->repoDir)->readNote('HEAD');
         self::assertNotNull($featNote);
         self::assertNull($featNote->coverage);
         self::assertNotNull($featNote->complexity);
@@ -536,8 +532,8 @@ final class RecordAndCompareCommandTest extends TestCase
         $cloverBase = $this->git->repoDir . '/clover-base.xml';
         file_put_contents($cloverBase, $this->buildCloverXml(100, 80));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         self::assertSame(Command::SUCCESS, $recordTester->execute([
             '--clover' => $cloverBase,
             '--workspace' => $this->git->repoDir,
@@ -568,7 +564,7 @@ final class RecordAndCompareCommandTest extends TestCase
         </coverage>
         XML);
 
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
 
         $markdownExit = $compareTester->execute([
             '--clover' => $cloverWithNewFile,
@@ -645,8 +641,8 @@ PHP);
         $baseClover = $this->git->repoDir . '/base-clover.xml';
         file_put_contents($baseClover, $this->buildCloverXmlWithCrap(20, 18, 5.0));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
-        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
             '--clover' => $baseClover,
             '--source' => [$sourceFile],
             '--workspace' => $this->git->repoDir,
@@ -659,7 +655,7 @@ PHP);
         file_put_contents($headClover, $this->buildCloverXmlWithCrap(20, 10, 42.5));
 
         $reportPath = $this->git->rootDir . '/gl/gl-code-quality-report.json';
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $exitCode = $compareTester->execute([
             '--clover' => $headClover,
             '--source' => [$sourceFile],
@@ -746,8 +742,8 @@ PHP);
         XML);
 
         $reportPath = $this->git->rootDir . '/outside-report.json';
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $compareTester = new CommandTester(new CompareCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
         $exitCode = $compareTester->execute([
             '--clover' => $outsideClover,
             '--source' => [$outsideDir],

@@ -54,6 +54,8 @@ jobs:
 
       - name: Build and smoke-test PHAR
         run: |
-          box compile
+          composer build:phar
+          php -r 'exit(is_file("phar://build/quality-notes.phar/build/container.php") ? 0 : 1);'
           build/quality-notes.phar --version
+          build/quality-notes.phar list
           build/quality-notes.phar history --no-fetch --limit=5

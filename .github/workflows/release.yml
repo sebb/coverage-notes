@@ -30,7 +30,7 @@ jobs:
 
       - name: Build PHAR
         run: |
-          box compile
+          composer build:phar
           build/quality-notes.phar --version
           (cd build && sha256sum quality-notes.phar > quality-notes.phar.sha256)
 

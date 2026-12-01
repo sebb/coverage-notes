@@ -7,20 +7,23 @@ namespace Sebb\QualityNotes\Tests\Command;
 use ArrayObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Sebb\QualityNotes\ApplicationFactory;
 use Sebb\QualityNotes\Ci\CiContext;
 use Sebb\QualityNotes\Ci\CiContextResolver;
 use Sebb\QualityNotes\Ci\CiHttpClient;
 use Sebb\QualityNotes\Ci\CommentAction;
 use Sebb\QualityNotes\Ci\CommentPublisherInterface;
 use Sebb\QualityNotes\Ci\GitHubCommentPublisher;
-use Sebb\QualityNotes\Ci\GitLabCommentPublisher;
-use Sebb\QualityNotes\Command\CiCommand;
-use Sebb\QualityNotes\Command\RecordCommand;
+use Sebb\QualityNotes\DependencyInjection\ContainerFactory;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Git\GitRemoteAuth;
+use Sebb\QualityNotes\Tests\Support\FixedGitNotesStorageFactory;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
+use Sebb\QualityNotes\Tests\Support\TestContainerFactory;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
@@ -91,8 +94,8 @@ final class CiCommandTest extends TestCase
         $baseClover = $this->git->repoDir . '/base-coverage.xml';
         file_put_contents($baseClover, $this->buildCloverXml(100, 80));
 
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         self::assertSame(Command::SUCCESS, $recordTester->execute([
             '--clover' => $baseClover,
             '--source' => [$this->git->repoDir . '/Sample.php'],
@@ -131,11 +134,10 @@ final class CiCommandTest extends TestCase
             'GITLAB_TOKEN' => 'glpat-mr-token',
         ]);
 
-        $ciStorage = new GitNotesStorage($mrClone);
-        $ciTester = new CommandTester(new CiCommand(
-            storage: $ciStorage,
-            gitLabCommentPublisher: new GitLabCommentPublisher($http),
-        ));
+        $ciStorage = TestContainerFactory::createStorage($mrClone);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $ciStorage, [
+            CiHttpClient::class => $http,
+        ]);
 
         $exitCode = $ciTester->execute([
             '--clover' => $mrClover,
@@ -164,8 +166,8 @@ final class CiCommandTest extends TestCase
 
         $baseClover = $this->git->repoDir . '/base-coverage.xml';
         file_put_contents($baseClover, $this->buildCloverXml(100, 90));
-        $storage = new GitNotesStorage($this->git->repoDir);
-        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
             '--clover' => $baseClover,
             '--source' => [$this->git->repoDir . '/Sample.php'],
             '--workspace' => $this->git->repoDir,
@@ -184,7 +186,7 @@ final class CiCommandTest extends TestCase
         ]);
 
         $cqPath = $this->git->rootDir . '/artifacts/gl-code-quality-report.json';
-        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
         $exitCode = $ciTester->execute([
             '--clover' => $headClover,
             '--source' => [$this->git->repoDir . '/Sample.php'],
@@ -215,8 +217,8 @@ final class CiCommandTest extends TestCase
         file_put_contents($clover, $this->buildCloverXml(10, 10));
 
         $reportPath = $this->git->rootDir . '/record-mode-report.json';
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
         $exitCode = $ciTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->git->repoDir,
@@ -257,8 +259,8 @@ final class CiCommandTest extends TestCase
         XML);
 
         $reportPath = $this->git->rootDir . '/outside-ci-report.json';
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
         $exitCode = $ciTester->execute([
             '--clover' => $outsideClover,
             '--workspace' => $this->git->repoDir,
@@ -281,8 +283,8 @@ final class CiCommandTest extends TestCase
 
         $clover1 = $this->git->repoDir . '/cov1.xml';
         file_put_contents($clover1, $this->buildCloverXml(100, 80));
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
         self::assertSame(Command::SUCCESS, $recordTester->execute([
             '--clover' => $clover1,
             '--workspace' => $this->git->repoDir,
@@ -313,8 +315,8 @@ final class CiCommandTest extends TestCase
             'GIT_CONFIG_SYSTEM' => '/dev/null',
         ]);
 
-        $ciStorage = new GitNotesStorage($ciClone);
-        $ciTester = new CommandTester(new CiCommand(storage: $ciStorage));
+        $ciStorage = TestContainerFactory::createStorage($ciClone);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $ciStorage);
         $exitCode = $ciTester->execute([
             '--clover' => $clover2,
             '--workspace' => $ciClone,
@@ -348,8 +350,8 @@ final class CiCommandTest extends TestCase
 
         $clover1 = $this->git->repoDir . '/cov1.xml';
         file_put_contents($clover1, $this->buildCloverXml(100, 90));
-        $storage = new GitNotesStorage($this->git->repoDir);
-        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
             '--clover' => $clover1,
             '--workspace' => $this->git->repoDir,
             '--push' => true,
@@ -370,7 +372,7 @@ final class CiCommandTest extends TestCase
             'CI_MERGE_REQUEST_IID' => null,
         ]);
 
-        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
         $exitCode = $ciTester->execute([
             '--clover' => $clover2,
             '--workspace' => $this->git->repoDir,
@@ -417,11 +419,10 @@ final class CiCommandTest extends TestCase
             'GH_TOKEN' => 'ghp-token',
         ]);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
-        $ciTester = new CommandTester(new CiCommand(
-            storage: $storage,
-            gitHubCommentPublisher: new GitHubCommentPublisher($http),
-        ));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage, [
+            CiHttpClient::class => $http,
+        ]);
 
         $exitCode = $ciTester->execute([
             '--clover' => $clover,
@@ -448,7 +449,7 @@ final class CiCommandTest extends TestCase
 
         $clover = $this->git->repoDir . '/cov.xml';
         file_put_contents($clover, $this->buildCloverXml(100, 88));
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
         // GitLab missing token -> <comment>Warning: ...</comment>
         $this->setEnv([
@@ -461,7 +462,7 @@ final class CiCommandTest extends TestCase
             'GITLAB_TOKEN' => null,
         ]);
 
-        $gitLabTester = new CommandTester(new CiCommand(storage: $storage));
+        $gitLabTester = TestContainerFactory::createCommandTester('ci', $storage);
         $exitGitLab = $gitLabTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->git->repoDir,
@@ -489,10 +490,9 @@ final class CiCommandTest extends TestCase
             'GH_TOKEN' => 'ghp-token',
         ]);
 
-        $gitHubTester = new CommandTester(new CiCommand(
-            storage: $storage,
-            gitHubCommentPublisher: $failingPublisher,
-        ));
+        $gitHubTester = TestContainerFactory::createCommandTester('ci', $storage, [
+            GitHubCommentPublisher::class => $failingPublisher,
+        ]);
         $exitGitHub = $gitHubTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->git->repoDir,
@@ -503,14 +503,34 @@ final class CiCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $exitGitHub);
         self::assertStringContainsString('::warning::API unavailable', $gitHubTester->getErrorOutput());
 
+        $builder = ContainerFactory::createBuilder();
+        $builder->removeDefinition(GitHubCommentPublisher::class);
+        $builder->removeAlias(GitNotesStorageFactoryInterface::class);
+        $builder->setDefinition(
+            GitNotesStorageFactoryInterface::class,
+            (new Definition(FixedGitNotesStorageFactory::class))->setSynthetic(true)->setPublic(true),
+        );
+        $builder->compile();
+        $builder->set(GitNotesStorageFactoryInterface::class, new FixedGitNotesStorageFactory($storage));
+
+        $missingPublisherTester = new CommandTester(ApplicationFactory::create('test', $builder)->find('ci'));
+        $exitMissingPublisher = $missingPublisherTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--comment' => true,
+            '--no-fetch' => true,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitMissingPublisher);
+        self::assertStringContainsString('::warning::No comment publisher is configured for CI provider "github".', $missingPublisherTester->getErrorOutput());
+
         // Generic provider with --comment -> warning
         $this->setEnv([
             'GITHUB_ACTIONS' => null,
         ]);
-        $genericTester = new CommandTester(new CiCommand(
-            contextResolver: new CiContextResolver(),
-            storage: $storage,
-        ));
+        $genericTester = TestContainerFactory::createCommandTester('ci', $storage, [
+            CiContextResolver::class => new CiContextResolver(),
+        ]);
         // Generic has pullRequestId null so skipped silently; test explicit validation failure instead
         $invalidExit = $genericTester->execute([
             '--workspace' => $this->git->repoDir,
@@ -530,9 +550,9 @@ final class CiCommandTest extends TestCase
 
         $clover = $this->git->repoDir . '/cov.xml';
         file_put_contents($clover, $this->buildCloverXml(100, 91));
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
 
-        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
 
         // --mode=record --no-push (with default --fetch) skips gate validation for compare-only flags
         $recordExit = $ciTester->execute([

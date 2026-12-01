@@ -15,9 +15,9 @@ use Sebb\QualityNotes\Types\TypeCoverageSummary;
 final readonly class QualityComparator
 {
     public function __construct(
-        private CoverageDiffer $differ = new CoverageDiffer(),
-        private ComplexityDiffer $complexityDiffer = new ComplexityDiffer(),
-        private TypeCoverageDiffer $typeCoverageDiffer = new TypeCoverageDiffer(),
+        private CoverageDiffer $differ,
+        private ComplexityDiffer $complexityDiffer,
+        private TypeCoverageDiffer $typeCoverageDiffer,
     ) {
     }
 

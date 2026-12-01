@@ -40,7 +40,7 @@ final class QualitySnapshotTest extends TestCase
 
     public function testSerializationOmitsNullSectionsAndPreservesUnknownTopLevelKeys(): void
     {
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
 
         $emptyJson = $serializer->serializeSnapshot(new QualitySnapshot());
         $emptyDecoded = json_decode($emptyJson, true, 512, JSON_THROW_ON_ERROR);
@@ -104,7 +104,7 @@ final class QualitySnapshotTest extends TestCase
 
     public function testNumericExtraKeysSurviveMergeWithoutRenumbering(): void
     {
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
         $first = $serializer->deserializeSnapshot('{"version":1,"10":{"score":1},"20":{"score":2}}');
         $second = $serializer->deserializeSnapshot('{"version":1,"20":{"score":9},"30":{"score":3}}');
 
@@ -119,7 +119,7 @@ final class QualitySnapshotTest extends TestCase
 
     public function testRejectsLegacyFlatNoteFormat(): void
     {
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
         $legacyJson = '{"project":{"statements":50,"covered":40,"percentage":80.0},"items":{},"version":1}';
 
         $this->expectException(InvalidArgumentException::class);
@@ -129,7 +129,7 @@ final class QualitySnapshotTest extends TestCase
 
     public function testRejectsZeroAndNegativeVersions(): void
     {
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
 
         foreach ([0, -1] as $invalidVersion) {
             try {
@@ -143,7 +143,7 @@ final class QualitySnapshotTest extends TestCase
 
     public function testUnsupportedNewerVersionIsNotEmptyAndRefusesMerge(): void
     {
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
         $v2Json = '{"version":2,"coverage":{"project":{"statements":50,"covered":40,"percentage":80.0}},"complexity":{"max":5}}';
 
         $v2Snapshot = $serializer->deserializeSnapshot($v2Json);
@@ -178,7 +178,7 @@ final class QualitySnapshotTest extends TestCase
 
     public function testFullThreeSectionRoundTripAndPartialMerge(): void
     {
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
 
         $coverage = new CoverageSummary(
             project: new ItemMetrics(statements: 100, covered: 88, maxCrap: 14.5, crapHotspots: 0),
@@ -254,7 +254,7 @@ final class QualitySnapshotTest extends TestCase
 
     public function testAllMetricSectionCasesAreHandledBySnapshotAndSerializer(): void
     {
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
         $coverage = new CoverageSummary(new ItemMetrics(10, 8));
         $complexity = new ComplexitySummary(new ComplexityProjectMetrics(
             files: 1,

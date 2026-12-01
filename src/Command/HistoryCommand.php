@@ -7,6 +7,7 @@ namespace Sebb\QualityNotes\Command;
 use InvalidArgumentException;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Git\HistoryEntry;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
@@ -25,7 +26,7 @@ use Throwable;
 final readonly class HistoryCommand
 {
     public function __construct(
-        private ?GitNotesStorage $storage = null,
+        private GitNotesStorageFactoryInterface $storageFactory,
     ) {
     }
 
@@ -52,7 +53,7 @@ final readonly class HistoryCommand
             return Command::FAILURE;
         }
 
-        $storage = $this->storage ?? new GitNotesStorage();
+        $storage = $this->storageFactory->create();
 
         try {
             if ($fetch) {

@@ -18,7 +18,7 @@ final readonly class TypeCoverageCalculator
     private const array RETURNLESS_METHODS = ['__construct', '__destruct', '__clone'];
 
     public function __construct(
-        private NodeFinder $nodeFinder = new NodeFinder(),
+        private NodeFinder $nodeFinder,
     ) {
     }
 

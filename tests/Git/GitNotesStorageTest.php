@@ -10,6 +10,7 @@ use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
@@ -34,7 +35,7 @@ final class GitNotesStorageTest extends TestCase
         $this->git->runGit(['add', 'app.txt']);
         $this->git->runGit(['commit', '-m', 'Init']);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
 
         // Missing refs/notes/quality on a reachable origin returns cleanly without throwing
         $storage->fetchNotes();
@@ -69,8 +70,8 @@ final class GitNotesStorageTest extends TestCase
         // Clone B shares the same remote and commits/notes state
         $cloneBDir = $this->git->createClone('clone-b', 'Clone B', 'clone-b@example.com');
 
-        $storageA = new GitNotesStorage($this->git->repoDir);
-        $storageB = new GitNotesStorage($cloneBDir);
+        $storageA = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
+        $storageB = new GitNotesStorage(QualitySerializer::createDefault(), $cloneBDir);
 
         // Clone A records coverage on Commit 1 and pushes
         $storageA->recordNote(
@@ -107,7 +108,7 @@ final class GitNotesStorageTest extends TestCase
         $this->git->runGit(['commit', '-m', 'Commit 1 with coverage']);
         $commit1Sha = $this->git->runGit(['rev-parse', 'HEAD']);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
         $storage->recordNote(
             new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
             $commit1Sha,
@@ -152,7 +153,7 @@ final class GitNotesStorageTest extends TestCase
         $commit1Sha = $this->git->runGit(['rev-parse', 'HEAD']);
         $this->git->runGit(['push', '-u', 'origin', 'main']);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
         $storage->recordNote(
             new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 80))),
             $commit1Sha,
@@ -164,7 +165,7 @@ final class GitNotesStorageTest extends TestCase
         self::assertNull($storage->readNote($commit1Sha));
 
         $storage->fetchNotes();
-        $recovered = (new GitNotesStorage($this->git->repoDir))->readNote($commit1Sha);
+        $recovered = (new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir))->readNote($commit1Sha);
         self::assertNotNull($recovered?->coverage);
         self::assertSame(80.0, $recovered->coverage->project->percentage);
     }
@@ -203,7 +204,7 @@ final class GitNotesStorageTest extends TestCase
         SH);
         chmod($hookPath, 0755);
 
-        $storageB = new GitNotesStorage($this->git->repoDir);
+        $storageB = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
         $storageB->recordNote(
             new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 88))),
             $commit1Sha,
@@ -213,7 +214,7 @@ final class GitNotesStorageTest extends TestCase
         // Attempt 1 tripped the hook and deleted the marker; attempt 2 merged both sections and succeeded
         self::assertFileDoesNotExist($raceMarker);
 
-        $storageA = new GitNotesStorage($cloneADir);
+        $storageA = new GitNotesStorage(QualitySerializer::createDefault(), $cloneADir);
         $storageA->fetchNotes();
         $rawMerged = $this->git->runGit(['notes', '--ref=quality', 'show', $commit1Sha], $cloneADir);
         $decodedMerged = json_decode($rawMerged, true, 512, JSON_THROW_ON_ERROR);
@@ -254,7 +255,7 @@ final class GitNotesStorageTest extends TestCase
         $this->git->runGit(['commit', '-m', 'Commit 1']);
         $commit1Sha = $this->git->runGit(['rev-parse', 'HEAD']);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
 
         foreach ([0, 2] as $unsupportedVersion) {
             try {
@@ -288,7 +289,7 @@ final class GitNotesStorageTest extends TestCase
         $this->git->runGit(['push', 'origin', 'refs/notes/quality'], $cloneBDir);
 
         // Local repo has a conflicting v1 note on Commit 2 (v1/v2 conflict): fetchNotes() must succeed and preserve remote v2
-        $storageA = new GitNotesStorage($this->git->repoDir);
+        $storageA = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
         $storageA->recordNote(
             new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 70))),
             $commit2Sha,
@@ -318,12 +319,12 @@ final class GitNotesStorageTest extends TestCase
         $legacyJson = '{"project":{"statements":100,"covered":80,"percentage":80.0},"items":{},"version":1}';
         $this->git->runGit(['notes', '--ref=quality', 'add', '-f', '-m', $legacyJson, $commit1Sha]);
 
-        $storage = new GitNotesStorage($this->git->repoDir);
+        $storage = new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir);
         self::assertNull($storage->readNote($commit1Sha));
 
         // Remote has valid sectioned note on Commit 1 while local still has legacy note: fetchNotes() adopts remote
         $cloneBDir = $this->git->createClone('clone-sectioned', 'Clone Sectioned', 'clone-sectioned@example.com');
-        $storageB = new GitNotesStorage($cloneBDir);
+        $storageB = new GitNotesStorage(QualitySerializer::createDefault(), $cloneBDir);
         $storageB->recordNote(
             new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(100, 90))),
             $commit1Sha,
@@ -331,7 +332,7 @@ final class GitNotesStorageTest extends TestCase
         $storageB->pushNotes();
 
         $storage->fetchNotes();
-        $fetched = (new GitNotesStorage($this->git->repoDir))->readNote($commit1Sha);
+        $fetched = (new GitNotesStorage(QualitySerializer::createDefault(), $this->git->repoDir))->readNote($commit1Sha);
         self::assertNotNull($fetched?->coverage);
         self::assertSame(90.0, $fetched->coverage->project->percentage);
     }

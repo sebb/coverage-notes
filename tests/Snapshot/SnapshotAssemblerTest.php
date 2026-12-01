@@ -5,7 +5,14 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\Snapshot;
 
 use InvalidArgumentException;
+use PhpParser\NodeFinder;
+use PhpParser\ParserFactory;
 use PHPUnit\Framework\TestCase;
+use Sebb\QualityNotes\Analysis\CognitiveComplexityCalculator;
+use Sebb\QualityNotes\Analysis\CyclomaticComplexityCalculator;
+use Sebb\QualityNotes\Analysis\SourceAnalyzer;
+use Sebb\QualityNotes\Analysis\TypeCoverageCalculator;
+use Sebb\QualityNotes\Coverage\CloverParser;
 use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
 use Symfony\Component\Process\Process;
 
@@ -26,9 +33,25 @@ final class SnapshotAssemblerTest extends TestCase
         }
     }
 
+    private function createAssembler(): SnapshotAssembler
+    {
+        $nodeFinder = new NodeFinder();
+
+        return new SnapshotAssembler(
+            new CloverParser(),
+            new SourceAnalyzer(
+                new CyclomaticComplexityCalculator(),
+                new CognitiveComplexityCalculator(),
+                new TypeCoverageCalculator($nodeFinder),
+                $nodeFinder,
+                (new ParserFactory())->createForNewestSupportedVersion(),
+            ),
+        );
+    }
+
     public function testThrowsWhenNoMetricInputsAreProvided(): void
     {
-        $assembler = new SnapshotAssembler();
+        $assembler = $this->createAssembler();
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('No metric inputs provided.');
@@ -81,7 +104,7 @@ final class SnapshotAssemblerTest extends TestCase
             XML,
         );
 
-        $assembler = new SnapshotAssembler();
+        $assembler = $this->createAssembler();
 
         $cloverOnly = $assembler->collect($cloverFile, [], $this->tempDir);
         self::assertNotNull($cloverOnly->coverage);

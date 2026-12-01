@@ -28,11 +28,14 @@ final readonly class QualitySerializer
     private const int JSON_OPTIONS = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION;
     private const array KNOWN_SNAPSHOT_KEYS = ['version', 'coverage', 'complexity', 'types'];
 
-    private SerializerInterface $serializer;
+    public function __construct(
+        private SerializerInterface $serializer,
+    ) {
+    }
 
-    public function __construct(?SerializerInterface $serializer = null)
+    public static function createDefault(): self
     {
-        $this->serializer = $serializer ?? self::createDefaultSerializer();
+        return new self(self::createDefaultSerializer());
     }
 
     public function serializeSnapshot(QualitySnapshot $snapshot): string
@@ -127,7 +130,7 @@ final readonly class QualitySerializer
         ]) . "\n";
     }
 
-    private static function createDefaultSerializer(): Serializer
+    public static function createDefaultSerializer(): Serializer
     {
         $phpDocExtractor = new PhpDocExtractor();
         $reflectionExtractor = new ReflectionExtractor();

@@ -4,12 +4,7 @@
 declare(strict_types=1);
 
 use Composer\InstalledVersions;
-use Sebb\QualityNotes\Command\BackfillCommand;
-use Sebb\QualityNotes\Command\CiCommand;
-use Sebb\QualityNotes\Command\CompareCommand;
-use Sebb\QualityNotes\Command\HistoryCommand;
-use Sebb\QualityNotes\Command\RecordCommand;
-use Symfony\Component\Console\Application;
+use Sebb\QualityNotes\ApplicationFactory;
 
 $autoloadPaths = [
     __DIR__ . '/../vendor/autoload.php',
@@ -37,13 +32,6 @@ if (str_starts_with($version, '@')) {
         : 'dev';
 }
 
-$application = new Application('quality-notes', $version);
-$application->addCommands([
-    new RecordCommand(),
-    new CompareCommand(),
-    new HistoryCommand(),
-    new BackfillCommand(),
-    new CiCommand(),
-]);
+$application = ApplicationFactory::create($version);
 
 exit($application->run());

@@ -6,6 +6,7 @@ namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Git\HistoryEntry;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
@@ -27,8 +28,8 @@ final readonly class BackfillCommand
     private const string DEFAULT_COVERAGE_COMMAND = 'XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=coverage.xml';
 
     public function __construct(
-        private SnapshotAssembler $snapshotAssembler = new SnapshotAssembler(),
-        private ?GitNotesStorage $storage = null,
+        private SnapshotAssembler $snapshotAssembler,
+        private GitNotesStorageFactoryInterface $storageFactory,
     ) {
     }
 
@@ -64,7 +65,7 @@ final readonly class BackfillCommand
         $coverageCommand = $command ?? self::DEFAULT_COVERAGE_COMMAND;
         $runAst = $source !== [];
 
-        $storage = $this->storage ?? new GitNotesStorage();
+        $storage = $this->storageFactory->create();
         $repositoryRoot = $storage->getRepositoryRoot();
 
         try {

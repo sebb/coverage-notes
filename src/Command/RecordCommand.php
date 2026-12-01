@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Command;
 
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -20,9 +21,9 @@ use Throwable;
 final readonly class RecordCommand
 {
     public function __construct(
-        private SnapshotAssembler $snapshotAssembler = new SnapshotAssembler(),
-        private QualitySerializer $serializer = new QualitySerializer(),
-        private ?GitNotesStorage $storage = null,
+        private SnapshotAssembler $snapshotAssembler,
+        private QualitySerializer $serializer,
+        private GitNotesStorageFactoryInterface $storageFactory,
     ) {
     }
 
@@ -66,7 +67,7 @@ final readonly class RecordCommand
             return Command::SUCCESS;
         }
 
-        $storage = $this->storage ?? new GitNotesStorage($effectiveWorkspace, $this->serializer);
+        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
             if ($fetch) {
