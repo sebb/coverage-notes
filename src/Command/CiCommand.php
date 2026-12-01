@@ -18,6 +18,7 @@ use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitRemoteAuth;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
@@ -109,8 +110,13 @@ final readonly class CiCommand
             newFileCoverageThreshold: $newFileCoverageThreshold,
         );
 
+        $shouldCompare = $mode === CiMode::Auto || $mode === CiMode::Compare;
+        $shouldRecord = $mode === CiMode::Record || ($mode === CiMode::Auto && $context->isDefaultBranchPush);
+
         try {
-            $gates->validate($clover !== null, $source !== []);
+            if ($shouldCompare) {
+                $gates->validate($clover !== null, $source !== []);
+            }
             $snapshot = $this->snapshotAssembler->collect($clover, $source, $effectiveWorkspace);
         } catch (Throwable $e) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
@@ -119,11 +125,7 @@ final readonly class CiCommand
         }
 
         $storage = $this->storage ?? new GitNotesStorage($effectiveWorkspace);
-        $pushUrl = $context->buildAuthenticatedPushUrl($storage->getRemoteUrl($remote));
-        $secret = $context->gitPushToken;
-
-        $shouldCompare = $mode === CiMode::Auto || $mode === CiMode::Compare;
-        $shouldRecord = $mode === CiMode::Record || ($mode === CiMode::Auto && $context->isDefaultBranchPush);
+        $remoteAuth = $context->buildGitRemoteAuth($storage->getRemoteUrl($remote));
 
         try {
             if ($shouldCompare) {
@@ -136,8 +138,7 @@ final readonly class CiCommand
                     $ref,
                     $remote,
                     $fetch,
-                    $pushUrl,
-                    $secret,
+                    $remoteAuth,
                     $comment,
                     $markdownOut,
                     $output,
@@ -158,8 +159,7 @@ final readonly class CiCommand
                     $remote,
                     $fetch && !$shouldCompare,
                     $push,
-                    $pushUrl,
-                    $secret,
+                    $remoteAuth,
                     $output,
                 );
             }
@@ -181,16 +181,15 @@ final readonly class CiCommand
         string $ref,
         string $remote,
         bool $fetch,
-        ?string $pushUrl,
-        ?string $secret,
+        ?GitRemoteAuth $remoteAuth,
         bool $comment,
         ?string $markdownOut,
         OutputInterface $output,
         OutputInterface $errorOutput,
     ): bool {
         if ($fetch) {
-            $storage->fetchBranchRef($context->baseBranch, $remote, $pushUrl, $secret);
-            $storage->fetchNotes($ref, $remote, $context->fallbackAuthor, $pushUrl, $secret);
+            $storage->fetchBranchRef($context->baseBranch, $remote, $remoteAuth);
+            $storage->fetchNotes($ref, $remote, $context->fallbackAuthor, $remoteAuth);
         }
 
         $baseRef = sprintf('%s/%s', $remote, $context->baseBranch);
@@ -306,12 +305,11 @@ final readonly class CiCommand
         string $remote,
         bool $fetchBeforeRecord,
         bool $push,
-        ?string $pushUrl,
-        ?string $secret,
+        ?GitRemoteAuth $remoteAuth,
         OutputInterface $output,
     ): void {
         if ($fetchBeforeRecord) {
-            $storage->fetchNotes($ref, $remote, $context->fallbackAuthor, $pushUrl, $secret);
+            $storage->fetchNotes($ref, $remote, $context->fallbackAuthor, $remoteAuth);
         }
 
         $sha = $storage->recordNote($snapshot, 'HEAD', $ref, $context->fallbackAuthor);
@@ -326,8 +324,7 @@ final readonly class CiCommand
                 $ref,
                 $remote,
                 fallbackAuthor: $context->fallbackAuthor,
-                remoteUrl: $pushUrl,
-                secretToRedact: $secret,
+                remoteAuth: $remoteAuth,
             );
             $output->writeln(sprintf('<info>Pushed refs/notes/%s to %s.</info>', ltrim($ref, '/'), $remote));
         }

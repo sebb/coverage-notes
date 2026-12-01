@@ -28,8 +28,7 @@ final readonly class GitNotesStorage
         string $notesRef = self::DEFAULT_NOTES_REF,
         string $remote = 'origin',
         ?GitAuthor $fallbackAuthor = null,
-        ?string $remoteUrl = null,
-        ?string $secretToRedact = null,
+        ?GitRemoteAuth $remoteAuth = null,
     ): void {
         $normalizedRef = $this->normalizeNotesRef($notesRef);
         $remoteTrackingRef = sprintf('refs/notes/origin-%s', ltrim($notesRef, '/'));
@@ -37,9 +36,9 @@ final readonly class GitNotesStorage
         $fetchProcess = $this->createProcess([
             'git',
             'fetch',
-            $remoteUrl ?? $remote,
+            $remoteAuth->remoteUrl ?? $remote,
             sprintf('+%s:%s', $normalizedRef, $remoteTrackingRef),
-        ], ['GIT_TERMINAL_PROMPT' => '0']);
+        ], $this->gitNetworkEnv($remoteAuth));
         $fetchProcess->run();
 
         if (!$fetchProcess->isSuccessful()) {
@@ -47,7 +46,7 @@ final readonly class GitNotesStorage
                 return;
             }
 
-            $this->throwSyncFailure($remote, $fetchProcess, $secretToRedact);
+            $this->throwSyncFailure($remote, $fetchProcess, $remoteAuth);
         }
 
         $this->mergeRemoteNotes($notesRef, $remoteTrackingRef, $fallbackAuthor);
@@ -65,7 +64,7 @@ final readonly class GitNotesStorage
         $mergeProcess->run();
 
         if (!$mergeProcess->isSuccessful()) {
-            $this->throwSyncFailure($remote, $mergeProcess, $secretToRedact);
+            $this->throwSyncFailure($remote, $mergeProcess, $remoteAuth);
         }
     }
 
@@ -86,8 +85,7 @@ final readonly class GitNotesStorage
     public function fetchBranchRef(
         string $branch,
         string $remote = 'origin',
-        ?string $remoteUrl = null,
-        ?string $secretToRedact = null,
+        ?GitRemoteAuth $remoteAuth = null,
     ): void {
         $normalizedBranch = ltrim($branch, '/');
         if (str_starts_with($normalizedBranch, 'refs/heads/')) {
@@ -97,19 +95,15 @@ final readonly class GitNotesStorage
         $fetchProcess = $this->createProcess([
             'git',
             'fetch',
-            $remoteUrl ?? $remote,
+            $remoteAuth->remoteUrl ?? $remote,
             sprintf('+refs/heads/%s:refs/remotes/%s/%s', $normalizedBranch, $remote, $normalizedBranch),
-        ], ['GIT_TERMINAL_PROMPT' => '0']);
+        ], $this->gitNetworkEnv($remoteAuth));
         $fetchProcess->run();
 
         if (!$fetchProcess->isSuccessful()) {
-            if (str_contains($fetchProcess->getErrorOutput(), "couldn't find remote ref")) {
-                return;
-            }
-
             $errorOutput = $this->redactSecret(
                 trim($fetchProcess->getErrorOutput() ?: $fetchProcess->getOutput()),
-                $secretToRedact,
+                $remoteAuth,
             );
             $suffix = $errorOutput !== '' ? ': ' . $errorOutput : '';
 
@@ -142,11 +136,11 @@ final readonly class GitNotesStorage
         }
     }
 
-    private function throwSyncFailure(string $remote, Process $process, ?string $secretToRedact = null): never
+    private function throwSyncFailure(string $remote, Process $process, ?GitRemoteAuth $remoteAuth = null): never
     {
         $errorOutput = $this->redactSecret(
             trim($process->getErrorOutput() ?: $process->getOutput()),
-            $secretToRedact,
+            $remoteAuth,
         );
         $suffix = $errorOutput !== '' ? ' ' . $errorOutput : '';
 
@@ -181,21 +175,20 @@ final readonly class GitNotesStorage
         string $remote = 'origin',
         int $maxAttempts = 3,
         ?GitAuthor $fallbackAuthor = null,
-        ?string $remoteUrl = null,
-        ?string $secretToRedact = null,
+        ?GitRemoteAuth $remoteAuth = null,
     ): void {
         $normalizedRef = $this->normalizeNotesRef($notesRef);
         $attempts = max(1, $maxAttempts);
 
         for ($attempt = 1; $attempt <= $attempts; ++$attempt) {
-            $this->fetchNotes($notesRef, $remote, $fallbackAuthor, $remoteUrl, $secretToRedact);
+            $this->fetchNotes($notesRef, $remote, $fallbackAuthor, $remoteAuth);
 
             $pushProcess = $this->createProcess([
                 'git',
                 'push',
-                $remoteUrl ?? $remote,
+                $remoteAuth->remoteUrl ?? $remote,
                 $normalizedRef,
-            ], ['GIT_TERMINAL_PROMPT' => '0']);
+            ], $this->gitNetworkEnv($remoteAuth));
             $pushProcess->run();
 
             if ($pushProcess->isSuccessful()) {
@@ -204,7 +197,7 @@ final readonly class GitNotesStorage
 
             $errorOutput = $this->redactSecret(
                 trim($pushProcess->getErrorOutput() ?: $pushProcess->getOutput()),
-                $secretToRedact,
+                $remoteAuth,
             );
             $isConflict = str_contains($errorOutput, 'non-fast-forward')
                 || str_contains($errorOutput, 'fetch first');
@@ -524,15 +517,28 @@ final readonly class GitNotesStorage
         return $process->isSuccessful() && trim($process->getOutput()) !== '';
     }
 
-    private function redactSecret(string $text, ?string $secret): string
+    /**
+     * @return array<string, string>
+     */
+    private function gitNetworkEnv(?GitRemoteAuth $remoteAuth): array
     {
-        if ($secret === null || $secret === '') {
+        return ['GIT_TERMINAL_PROMPT' => '0'] + ($remoteAuth?->toGitEnv() ?? []);
+    }
+
+    private function redactSecret(string $text, ?GitRemoteAuth $remoteAuth): string
+    {
+        if ($remoteAuth === null) {
             return $text;
         }
 
-        $redacted = str_replace($secret, '***', $text);
-        $encoded = rawurlencode($secret);
-        if ($encoded !== $secret) {
+        $redacted = str_replace($remoteAuth->authorizationHeader, '***', $text);
+        if ($remoteAuth->secretToRedact === '') {
+            return $redacted;
+        }
+
+        $redacted = str_replace($remoteAuth->secretToRedact, '***', $redacted);
+        $encoded = rawurlencode($remoteAuth->secretToRedact);
+        if ($encoded !== $remoteAuth->secretToRedact) {
             $redacted = str_replace($encoded, '***', $redacted);
         }
 

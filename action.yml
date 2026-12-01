@@ -20,9 +20,9 @@ inputs:
     required: false
     default: ''
   base-branch:
-    description: 'Base branch name to compare against and record notes on in auto mode'
+    description: 'Base branch name override (defaults to pull request target or repository default branch)'
     required: false
-    default: 'main'
+    default: ''
   strategy:
     description: 'Baseline resolution strategy: "merge-base" or "direct"'
     required: false
@@ -121,11 +121,14 @@ runs:
         ARGS=(
           --mode="$MODE"
           --provider=github
-          --base-branch="$BASE_BRANCH"
           --strategy="$STRATEGY"
           --ref="$NOTES_REF"
           --remote="$REMOTE"
         )
+
+        if [ -n "$BASE_BRANCH" ]; then
+          ARGS+=(--base-branch="$BASE_BRANCH")
+        fi
 
         if [ -n "$CLOVER_FILE" ]; then
           ARGS+=(--clover="$CLOVER_FILE")

@@ -10,9 +10,10 @@ final readonly class GitLabCommentPublisher implements CommentPublisherInterface
 {
     private const int MAX_REPORT_BYTES = 900_000;
     private const int MAX_PAGES = 100;
+    private const int PER_PAGE = 100;
 
     public function __construct(
-        private HttpClientInterface $httpClient = new StreamHttpClient(),
+        private CiHttpClient $httpClient = new CiHttpClient(),
         private CommentBodyFormatter $bodyFormatter = new CommentBodyFormatter(),
     ) {
     }
@@ -98,7 +99,7 @@ final readonly class GitLabCommentPublisher implements CommentPublisherInterface
         $markerPrefix = self::MARKER . "\n";
 
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
-            $pageUrl = sprintf('%s?per_page=100&sort=asc&page=%d', $notesUrl, $page);
+            $pageUrl = sprintf('%s?per_page=%d&sort=asc&page=%d', $notesUrl, self::PER_PAGE, $page);
             $response = $this->httpClient->request('GET', $pageUrl, $headers);
             if (!$response->isSuccessful()) {
                 throw new RuntimeException(sprintf('Failed to list GitLab MR notes on page %d (HTTP %d).', $page, $response->statusCode));
@@ -117,7 +118,7 @@ final readonly class GitLabCommentPublisher implements CommentPublisherInterface
             }
 
             $nextPage = $response->getHeader('x-next-page');
-            if ($nextPage !== null && trim($nextPage) === '') {
+            if ($nextPage === null || trim($nextPage) === '' || count($notes) < self::PER_PAGE) {
                 return null;
             }
         }

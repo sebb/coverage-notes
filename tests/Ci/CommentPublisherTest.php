@@ -8,14 +8,16 @@ use ArrayObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sebb\QualityNotes\Ci\CiContext;
+use Sebb\QualityNotes\Ci\CiHttpClient;
 use Sebb\QualityNotes\Ci\CiProvider;
 use Sebb\QualityNotes\Ci\CommentAction;
 use Sebb\QualityNotes\Ci\CommentBodyFormatter;
 use Sebb\QualityNotes\Ci\CommentPublisherInterface;
 use Sebb\QualityNotes\Ci\GitHubCommentPublisher;
 use Sebb\QualityNotes\Ci\GitLabCommentPublisher;
-use Sebb\QualityNotes\Ci\HttpClientInterface;
 use Sebb\QualityNotes\Ci\HttpResponse;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 final class CommentPublisherTest extends TestCase
 {
@@ -46,7 +48,7 @@ final class CommentPublisherTest extends TestCase
         $response->decodeJson('scalar test');
     }
 
-    public function testCommentBodyFormatterTruncatesAtLineBoundary(): void
+    public function testCommentBodyFormatterTruncatesUtf8SafelyAndClosesOpenDetailsBlocks(): void
     {
         $formatter = new CommentBodyFormatter();
 
@@ -56,20 +58,30 @@ final class CommentPublisherTest extends TestCase
             18,
             '_Truncated._',
         );
-
         self::assertSame("<!-- quality-notes-report -->\nline one\nline two\n_Truncated._\n", $formatted);
+
+        $multibyteReport = "<details>\n<summary>Stats</summary>\n\n" . str_repeat('€', 30) . "\n" . str_repeat('€', 30) . "\n</details>\n";
+        $multibyteFormatted = $formatter->format(
+            CommentPublisherInterface::MARKER,
+            $multibyteReport,
+            100,
+            '_Truncated._',
+        );
+        self::assertTrue(mb_check_encoding($multibyteFormatted, 'UTF-8'));
+        self::assertNotFalse(json_encode(['body' => $multibyteFormatted], JSON_THROW_ON_ERROR));
+        self::assertStringContainsString("</details>\n_Truncated._\n", $multibyteFormatted);
     }
 
-    public function testGitLabPublisherCreatesNoteAfterPaginatingEmptyResult(): void
+    public function testGitLabPublisherStopsOnShortPageOrMissingNextPageHeader(): void
     {
         $calls = $this->newCallLog();
-        $http = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":99}'),
-            new HttpResponse(200, ['x-next-page' => ['']], json_encode([
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":99}', ['http_code' => 200]),
+            new MockResponse(json_encode([
                 'not-an-array',
                 ['id' => 10, 'author' => ['id' => 11], 'body' => CommentPublisherInterface::MARKER . "\nspoof"],
-            ], JSON_THROW_ON_ERROR)),
-            new HttpResponse(201, [], '{"id":12}'),
+            ], JSON_THROW_ON_ERROR), ['http_code' => 200]),
+            new MockResponse('{"id":12}', ['http_code' => 201]),
         ], $calls);
 
         $publisher = new GitLabCommentPublisher($http);
@@ -85,15 +97,14 @@ final class CommentPublisherTest extends TestCase
     public function testGitLabPublisherUpdatesMatchingNoteAcrossPagesAndTruncatesLargeReports(): void
     {
         $calls = $this->newCallLog();
-        $http = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":99}'),
-            new HttpResponse(200, ['x-next-page' => ['2']], json_encode([
-                ['id' => 10, 'author' => ['id' => 123], 'body' => CommentPublisherInterface::MARKER . "\nspoof"],
-            ], JSON_THROW_ON_ERROR)),
-            new HttpResponse(200, ['x-next-page' => ['']], json_encode([
+        $fullPageNotes = array_fill(0, 100, ['id' => 10, 'author' => ['id' => 123], 'body' => CommentPublisherInterface::MARKER . "\nspoof"]);
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":99}', ['http_code' => 200]),
+            new MockResponse(json_encode($fullPageNotes, JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => ['x-next-page' => ['2']]]),
+            new MockResponse(json_encode([
                 ['id' => 55, 'author' => ['id' => 99], 'body' => CommentPublisherInterface::MARKER . "\nold report"],
-            ], JSON_THROW_ON_ERROR)),
-            new HttpResponse(200, [], '{"id":55}'),
+            ], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => ['x-next-page' => ['']]]),
+            new MockResponse('{"id":55}', ['http_code' => 200]),
         ], $calls);
 
         $publisher = new GitLabCommentPublisher($http);
@@ -110,10 +121,10 @@ final class CommentPublisherTest extends TestCase
         );
 
         $noRunUrlCalls = $this->newCallLog();
-        $noRunUrlHttp = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":99}'),
-            new HttpResponse(200, ['x-next-page' => ['']], '[]'),
-            new HttpResponse(201, [], '{"id":56}'),
+        $noRunUrlHttp = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":99}', ['http_code' => 200]),
+            new MockResponse('[]', ['http_code' => 200, 'response_headers' => ['x-next-page' => ['']]]),
+            new MockResponse('{"id":56}', ['http_code' => 201]),
         ], $noRunUrlCalls);
         self::assertSame(
             CommentAction::Created,
@@ -155,7 +166,7 @@ final class CommentPublisherTest extends TestCase
     public function testGitLabPublisherThrowsOnApiFailures(): void
     {
         $calls = $this->newCallLog();
-        $httpUserFail = $this->createFakeHttpClient([new HttpResponse(401, [], '{}')], $calls);
+        $httpUserFail = $this->createFakeCiHttpClient([new MockResponse('{}', ['http_code' => 401])], $calls);
 
         try {
             (new GitLabCommentPublisher($httpUserFail))->publish($this->gitLabContext(), 'report');
@@ -164,7 +175,7 @@ final class CommentPublisherTest extends TestCase
             self::assertStringContainsString('Failed to resolve GitLab token user (HTTP 401)', $e->getMessage());
         }
 
-        $httpBadUserId = $this->createFakeHttpClient([new HttpResponse(200, [], '{"id":"bad"}')], $calls);
+        $httpBadUserId = $this->createFakeCiHttpClient([new MockResponse('{"id":"bad"}', ['http_code' => 200])], $calls);
         try {
             (new GitLabCommentPublisher($httpBadUserId))->publish($this->gitLabContext(), 'report');
             self::fail('Expected invalid user id exception.');
@@ -172,9 +183,9 @@ final class CommentPublisherTest extends TestCase
             self::assertStringContainsString('did not include an integer user id', $e->getMessage());
         }
 
-        $httpListFail = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":99}'),
-            new HttpResponse(500, [], '{}'),
+        $httpListFail = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":99}', ['http_code' => 200]),
+            new MockResponse('{}', ['http_code' => 500]),
         ], $calls);
         try {
             (new GitLabCommentPublisher($httpListFail))->publish($this->gitLabContext(), 'report');
@@ -183,10 +194,10 @@ final class CommentPublisherTest extends TestCase
             self::assertStringContainsString('Failed to list GitLab MR notes on page 1 (HTTP 500)', $e->getMessage());
         }
 
-        $httpPostFail = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":99}'),
-            new HttpResponse(200, [], '[]'),
-            new HttpResponse(403, [], '{}'),
+        $httpPostFail = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":99}', ['http_code' => 200]),
+            new MockResponse('[]', ['http_code' => 200]),
+            new MockResponse('{}', ['http_code' => 403]),
         ], $calls);
         try {
             (new GitLabCommentPublisher($httpPostFail))->publish($this->gitLabContext(), 'report');
@@ -195,22 +206,23 @@ final class CommentPublisherTest extends TestCase
             self::assertStringContainsString('Failed to create GitLab MR note (HTTP 403)', $e->getMessage());
         }
 
-        $httpMaxPages = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":99}'),
-            ...array_fill(0, 100, new HttpResponse(200, ['x-next-page' => ['2']], '[{}]')),
-            new HttpResponse(201, [], '{"id":100}'),
+        $fullPageNotes = array_fill(0, 100, ['id' => 1]);
+        $httpMaxPages = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":99}', ['http_code' => 200]),
+            ...array_fill(0, 100, new MockResponse(json_encode($fullPageNotes, JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => ['x-next-page' => ['2']]])),
+            new MockResponse('{"id":100}', ['http_code' => 201]),
         ], $calls);
         self::assertSame(
             CommentAction::Created,
             (new GitLabCommentPublisher($httpMaxPages))->publish($this->gitLabContext(), 'report'),
         );
 
-        $httpPutFail = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":99}'),
-            new HttpResponse(200, ['x-next-page' => ['']], json_encode([
+        $httpPutFail = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":99}', ['http_code' => 200]),
+            new MockResponse(json_encode([
                 ['id' => 55, 'author' => ['id' => 99], 'body' => CommentPublisherInterface::MARKER . "\nold"],
-            ], JSON_THROW_ON_ERROR)),
-            new HttpResponse(502, [], '{}'),
+            ], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => ['x-next-page' => ['']]]),
+            new MockResponse('{}', ['http_code' => 502]),
         ], $calls);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Failed to update GitLab MR note #55 (HTTP 502)');
@@ -220,23 +232,24 @@ final class CommentPublisherTest extends TestCase
     public function testGitHubPublisherUpdatesStickyCommentAcrossPaginationAndTruncatesLargeBody(): void
     {
         $calls = $this->newCallLog();
-        $http = $this->createFakeHttpClient([
-            new HttpResponse(403, [], '{"message":"Resource not accessible by integration"}'),
-            new HttpResponse(
-                200,
-                ['link' => ['<https://api.github.com/repos/sebb/quality-notes/issues/5/comments?per_page=100&page=2>; rel="next"']],
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"message":"Resource not accessible by integration"}', ['http_code' => 403]),
+            new MockResponse(
                 json_encode([
                     ['id' => 1, 'user' => ['login' => 'human', 'type' => 'User'], 'body' => CommentPublisherInterface::MARKER . "\nspoof"],
                 ], JSON_THROW_ON_ERROR),
+                [
+                    'http_code' => 200,
+                    'response_headers' => ['link' => ['<https://api.github.com/repos/sebb/quality-notes/issues/5/comments?per_page=100&page=2>; rel="next"']],
+                ],
             ),
-            new HttpResponse(
-                200,
-                [],
+            new MockResponse(
                 json_encode([
                     ['id' => 888, 'user' => ['login' => 'github-actions[bot]', 'type' => 'Bot'], 'body' => CommentPublisherInterface::MARKER . "\nold"],
                 ], JSON_THROW_ON_ERROR),
+                ['http_code' => 200],
             ),
-            new HttpResponse(200, [], '{"id":888}'),
+            new MockResponse('{"id":888}', ['http_code' => 200]),
         ], $calls);
 
         $publisher = new GitHubCommentPublisher($http);
@@ -253,10 +266,10 @@ final class CommentPublisherTest extends TestCase
         );
 
         $noRunUrlCalls = $this->newCallLog();
-        $noRunUrlHttp = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"login":"github-actions[bot]"}'),
-            new HttpResponse(200, [], '[]'),
-            new HttpResponse(201, [], '{"id":889}'),
+        $noRunUrlHttp = $this->createFakeCiHttpClient([
+            new MockResponse('{"login":"github-actions[bot]"}', ['http_code' => 200]),
+            new MockResponse('[]', ['http_code' => 200]),
+            new MockResponse('{"id":889}', ['http_code' => 201]),
         ], $noRunUrlCalls);
         self::assertSame(
             CommentAction::Created,
@@ -271,15 +284,52 @@ final class CommentPublisherTest extends TestCase
         );
     }
 
-    public function testGitHubPublisherCreatesCommentAndValidatesErrors(): void
+    public function testGitHubPublisherDoesNotOverwriteOtherBotWhenAuthorIsResolvedAndRejectsCrossOriginPaginationLink(): void
     {
         $calls = $this->newCallLog();
-        $httpCreate = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"login":"quality-bot"}'),
-            new HttpResponse(200, ['link' => ['<https://api.github.com/next>; rel="prev"']], json_encode([
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"login":"quality-bot"}', ['http_code' => 200]),
+            new MockResponse(
+                json_encode([
+                    ['id' => 11, 'user' => ['login' => 'other-bot[bot]', 'type' => 'Bot'], 'body' => CommentPublisherInterface::MARKER . "\nother"],
+                ], JSON_THROW_ON_ERROR),
+                ['http_code' => 200],
+            ),
+            new MockResponse('{"id":12}', ['http_code' => 201]),
+        ], $calls);
+
+        $action = (new GitHubCommentPublisher($http))->publish($this->gitHubContext(), "### Summary\n");
+        self::assertSame(CommentAction::Created, $action);
+        $this->assertCall($calls, 2, 'POST', 'https://api.github.com/repos/sebb/quality-notes/issues/5/comments');
+
+        foreach (['https://evil.example.com/comments?page=2', 'http://api.github.com/comments?page=2', '://bad-url'] as $badLink) {
+            $badLinkCalls = $this->newCallLog();
+            $badLinkHttp = $this->createFakeCiHttpClient([
+                new MockResponse('{"login":"quality-bot"}', ['http_code' => 200]),
+                new MockResponse('[]', [
+                    'http_code' => 200,
+                    'response_headers' => ['link' => [sprintf('<%s>; rel="next"', $badLink)]],
+                ]),
+            ], $badLinkCalls);
+
+            try {
+                (new GitHubCommentPublisher($badLinkHttp))->publish($this->gitHubContext(), 'body');
+                self::fail('Expected cross-origin/insecure Link exception for ' . $badLink);
+            } catch (RuntimeException $e) {
+                self::assertStringContainsString('Refusing to follow GitHub pagination Link to a different or insecure origin', $e->getMessage());
+            }
+        }
+    }
+
+    public function testGitHubPublisherValidatesErrors(): void
+    {
+        $calls = $this->newCallLog();
+        $httpCreate = $this->createFakeCiHttpClient([
+            new MockResponse('{"login":"quality-bot"}', ['http_code' => 200]),
+            new MockResponse(json_encode([
                 'ignored-non-array',
-            ], JSON_THROW_ON_ERROR)),
-            new HttpResponse(201, [], '{"id":900}'),
+            ], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => ['link' => ['<https://api.github.com/next>; rel="prev"']]]),
+            new MockResponse('{"id":900}', ['http_code' => 201]),
         ], $calls);
 
         $action = (new GitHubCommentPublisher($httpCreate))->publish($this->gitHubContext(), "### Summary\n");
@@ -308,9 +358,9 @@ final class CommentPublisherTest extends TestCase
             self::assertStringContainsString('Missing GitHub token', $e->getMessage());
         }
 
-        $httpListFail = $this->createFakeHttpClient([
-            new HttpResponse(200, [], 'not-json'),
-            new HttpResponse(500, [], '{}'),
+        $httpListFail = $this->createFakeCiHttpClient([
+            new MockResponse('not-json', ['http_code' => 200]),
+            new MockResponse('{}', ['http_code' => 500]),
         ], $calls);
         try {
             (new GitHubCommentPublisher($httpListFail))->publish($this->gitHubContext(), 'body');
@@ -319,12 +369,12 @@ final class CommentPublisherTest extends TestCase
             self::assertStringContainsString('Failed to list comments on PR (HTTP 500)', $e->getMessage());
         }
 
-        $httpPatchFail = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"login":"quality-bot"}'),
-            new HttpResponse(200, [], json_encode([
+        $httpPatchFail = $this->createFakeCiHttpClient([
+            new MockResponse('{"login":"quality-bot"}', ['http_code' => 200]),
+            new MockResponse(json_encode([
                 ['id' => 12, 'user' => ['login' => 'quality-bot', 'type' => 'Bot'], 'body' => CommentPublisherInterface::MARKER . "\nold"],
-            ], JSON_THROW_ON_ERROR)),
-            new HttpResponse(422, [], '{}'),
+            ], JSON_THROW_ON_ERROR), ['http_code' => 200]),
+            new MockResponse('{}', ['http_code' => 422]),
         ], $calls);
         try {
             (new GitHubCommentPublisher($httpPatchFail))->publish($this->gitHubContext(), 'body');
@@ -333,10 +383,10 @@ final class CommentPublisherTest extends TestCase
             self::assertStringContainsString('Failed to update PR quality comment #12 (HTTP 422)', $e->getMessage());
         }
 
-        $httpPostFail = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"login":"quality-bot"}'),
-            new HttpResponse(200, [], '[]'),
-            new HttpResponse(403, [], '{}'),
+        $httpPostFail = $this->createFakeCiHttpClient([
+            new MockResponse('{"login":"quality-bot"}', ['http_code' => 200]),
+            new MockResponse('[]', ['http_code' => 200]),
+            new MockResponse('{}', ['http_code' => 403]),
         ], $calls);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Failed to post PR quality comment on PR #5 (HTTP 403)');
@@ -372,7 +422,7 @@ final class CommentPublisherTest extends TestCase
     }
 
     /**
-     * @param ArrayObject<int, array{method: string, url: string, headers: array<string, string>, body: ?string}> $calls
+     * @param ArrayObject<int, array{method: string, url: string, body: ?string}> $calls
      */
     private function assertCall(ArrayObject $calls, int $index, string $method, string $url, ?string $bodyContains = null): void
     {
@@ -390,7 +440,7 @@ final class CommentPublisherTest extends TestCase
     }
 
     /**
-     * @return ArrayObject<int, array{method: string, url: string, headers: array<string, string>, body: ?string}>
+     * @return ArrayObject<int, array{method: string, url: string, body: ?string}>
      */
     private function newCallLog(): ArrayObject
     {
@@ -398,38 +448,22 @@ final class CommentPublisherTest extends TestCase
     }
 
     /**
-     * @param list<HttpResponse>                                                                                  $responses
-     * @param ArrayObject<int, array{method: string, url: string, headers: array<string, string>, body: ?string}> $calls
+     * @param list<MockResponse>                                                  $responses
+     * @param ArrayObject<int, array{method: string, url: string, body: ?string}> $calls
      */
-    private function createFakeHttpClient(array $responses, ArrayObject $calls): HttpClientInterface
+    private function createFakeCiHttpClient(array $responses, ArrayObject $calls): CiHttpClient
     {
-        return new class($responses, $calls) implements HttpClientInterface {
-            private int $index = 0;
+        $queue = $responses;
+        $mock = new MockHttpClient(static function (string $method, string $url, array $options) use (&$queue, $calls): MockResponse {
+            $calls[] = [
+                'method' => $method,
+                'url' => $url,
+                'body' => is_string($options['body'] ?? null) ? $options['body'] : null,
+            ];
 
-            /**
-             * @param list<HttpResponse>                                                                                  $responses
-             * @param ArrayObject<int, array{method: string, url: string, headers: array<string, string>, body: ?string}> $calls
-             */
-            public function __construct(
-                private readonly array $responses,
-                private readonly ArrayObject $calls,
-            ) {
-            }
+            return array_shift($queue) ?? new MockResponse('No mock response configured.', ['http_code' => 500]);
+        });
 
-            public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse
-            {
-                $this->calls[] = [
-                    'method' => $method,
-                    'url' => $url,
-                    'headers' => $headers,
-                    'body' => $body,
-                ];
-
-                $response = $this->responses[$this->index] ?? new HttpResponse(500, [], 'No fake response configured.');
-                ++$this->index;
-
-                return $response;
-            }
-        };
+        return new CiHttpClient($mock);
     }
 }

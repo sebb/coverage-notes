@@ -9,18 +9,20 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sebb\QualityNotes\Ci\CiContext;
 use Sebb\QualityNotes\Ci\CiContextResolver;
+use Sebb\QualityNotes\Ci\CiHttpClient;
 use Sebb\QualityNotes\Ci\CommentAction;
 use Sebb\QualityNotes\Ci\CommentPublisherInterface;
 use Sebb\QualityNotes\Ci\GitHubCommentPublisher;
 use Sebb\QualityNotes\Ci\GitLabCommentPublisher;
-use Sebb\QualityNotes\Ci\HttpClientInterface;
-use Sebb\QualityNotes\Ci\HttpResponse;
 use Sebb\QualityNotes\Command\CiCommand;
 use Sebb\QualityNotes\Command\RecordCommand;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitRemoteAuth;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 final class CiCommandTest extends TestCase
 {
@@ -112,10 +114,10 @@ final class CiCommandTest extends TestCase
         file_put_contents($mrClover, $this->buildCloverXml(100, 85));
 
         $calls = $this->newCallLog();
-        $http = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"id":17}'),
-            new HttpResponse(200, [], '[]'),
-            new HttpResponse(201, [], '{"id":501}'),
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":17}', ['http_code' => 200]),
+            new MockResponse('[]', ['http_code' => 200]),
+            new MockResponse('{"id":501}', ['http_code' => 201]),
         ], $calls);
 
         $this->setEnv([
@@ -281,12 +283,12 @@ final class CiCommandTest extends TestCase
         $markdownOut = $this->git->rootDir . '/reports/quality.md';
 
         $calls = $this->newCallLog();
-        $http = $this->createFakeHttpClient([
-            new HttpResponse(200, [], '{"login":"github-actions[bot]"}'),
-            new HttpResponse(200, [], json_encode([
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"login":"github-actions[bot]"}', ['http_code' => 200]),
+            new MockResponse(json_encode([
                 ['id' => 301, 'user' => ['login' => 'github-actions[bot]', 'type' => 'Bot'], 'body' => CommentPublisherInterface::MARKER . "\nold"],
-            ], JSON_THROW_ON_ERROR)),
-            new HttpResponse(200, [], '{"id":301}'),
+            ], JSON_THROW_ON_ERROR), ['http_code' => 200]),
+            new MockResponse('{"id":301}', ['http_code' => 200]),
         ], $calls);
 
         $this->setEnv([
@@ -415,16 +417,41 @@ final class CiCommandTest extends TestCase
 
         $ciTester = new CommandTester(new CiCommand(storage: $storage));
 
-        // --mode=record --no-push (with default --fetch)
+        // --mode=record --no-push (with default --fetch) skips gate validation for compare-only flags
         $recordExit = $ciTester->execute([
             '--clover' => $clover,
             '--workspace' => $this->git->repoDir,
             '--mode' => 'record',
             '--no-push' => true,
+            '--max-cognitive-complexity' => '10',
         ]);
         self::assertSame(Command::SUCCESS, $recordExit);
         self::assertStringContainsString('Recorded quality note on commit', $ciTester->getDisplay());
         self::assertStringNotContainsString('Pushed refs/notes/quality', $ciTester->getDisplay());
+
+        // --base-branch=refs/heads/main normalizes full ref and resolves baseline
+        $fullRefExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--provider' => 'generic',
+            '--base-branch' => 'refs/heads/main',
+            '--max-drop' => '0',
+        ]);
+        self::assertSame(Command::SUCCESS, $fullRefExit);
+        self::assertStringContainsString('Test Coverage:', $ciTester->getDisplay());
+
+        // Missing base branch MUST fail instead of silently disabling drop gates
+        $missingBaseExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--provider' => 'generic',
+            '--base-branch' => 'does-not-exist',
+            '--max-drop' => '0',
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $missingBaseExit);
+        self::assertStringContainsString('Failed to fetch base branch "does-not-exist"', $ciTester->getErrorOutput());
 
         // --mode=compare with unreachable step summary emits non-fatal warning
         $this->setEnv([
@@ -467,29 +494,35 @@ final class CiCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $dirWriteExit);
         self::assertStringContainsString('Failed to write Markdown report', $ciTester->getErrorOutput());
 
-        // GitNotesStorage remote helpers: getRemoteUrl & missing branch fetch
+        // GitNotesStorage remote helpers: getRemoteUrl & valid branch fetch
         self::assertNull($storage->getRemoteUrl('nonexistent-remote'));
         $storage->fetchBranchRef('refs/heads/main', 'origin');
-        $storage->fetchBranchRef('does-not-exist', 'origin');
 
         // Secret redaction in GitNotesStorage::fetchBranchRef & pushNotes failures
         $secret = 'tok+en/123';
         $encodedSecret = rawurlencode($secret);
+        $remoteAuth = new GitRemoteAuth(
+            remoteUrl: 'https://127.0.0.1:1/' . $encodedSecret . '/repo.git',
+            authorizationHeader: 'Basic ' . base64_encode('gitlab-ci-token:' . $secret),
+            secretToRedact: $secret,
+        );
         try {
-            $storage->fetchBranchRef('main', 'origin', 'https://gitlab-ci-token:' . $encodedSecret . '@127.0.0.1:1/' . $encodedSecret . '/repo.git', $secret);
+            $storage->fetchBranchRef('main', 'origin', $remoteAuth);
             self::fail('Expected fetchBranchRef failure.');
         } catch (RuntimeException $e) {
             self::assertStringNotContainsString($secret, $e->getMessage());
             self::assertStringNotContainsString($encodedSecret, $e->getMessage());
+            self::assertStringNotContainsString($remoteAuth->authorizationHeader, $e->getMessage());
             self::assertStringContainsString('***', $e->getMessage());
         }
 
         try {
-            $storage->pushNotes('quality', 'origin', 1, null, 'https://gitlab-ci-token:' . $encodedSecret . '@127.0.0.1:1/' . $encodedSecret . '/repo.git', $secret);
+            $storage->pushNotes('quality', 'origin', 1, null, $remoteAuth);
             self::fail('Expected pushNotes failure.');
         } catch (RuntimeException $e) {
             self::assertStringNotContainsString($secret, $e->getMessage());
             self::assertStringNotContainsString($encodedSecret, $e->getMessage());
+            self::assertStringNotContainsString($remoteAuth->authorizationHeader, $e->getMessage());
             self::assertStringContainsString('***', $e->getMessage());
         }
     }
@@ -535,7 +568,7 @@ final class CiCommandTest extends TestCase
     }
 
     /**
-     * @return ArrayObject<int, array{method: string, url: string, headers: array<string, string>, body: ?string}>
+     * @return ArrayObject<int, array{method: string, url: string, body: ?string}>
      */
     private function newCallLog(): ArrayObject
     {
@@ -543,38 +576,22 @@ final class CiCommandTest extends TestCase
     }
 
     /**
-     * @param list<HttpResponse>                                                                                  $responses
-     * @param ArrayObject<int, array{method: string, url: string, headers: array<string, string>, body: ?string}> $calls
+     * @param list<MockResponse>                                                  $responses
+     * @param ArrayObject<int, array{method: string, url: string, body: ?string}> $calls
      */
-    private function createFakeHttpClient(array $responses, ArrayObject $calls): HttpClientInterface
+    private function createFakeCiHttpClient(array $responses, ArrayObject $calls): CiHttpClient
     {
-        return new class($responses, $calls) implements HttpClientInterface {
-            private int $index = 0;
+        $queue = $responses;
+        $mock = new MockHttpClient(static function (string $method, string $url, array $options) use (&$queue, $calls): MockResponse {
+            $calls[] = [
+                'method' => $method,
+                'url' => $url,
+                'body' => is_string($options['body'] ?? null) ? $options['body'] : null,
+            ];
 
-            /**
-             * @param list<HttpResponse>                                                                                  $responses
-             * @param ArrayObject<int, array{method: string, url: string, headers: array<string, string>, body: ?string}> $calls
-             */
-            public function __construct(
-                private readonly array $responses,
-                private readonly ArrayObject $calls,
-            ) {
-            }
+            return array_shift($queue) ?? new MockResponse('No mock response configured.', ['http_code' => 500]);
+        });
 
-            public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse
-            {
-                $this->calls[] = [
-                    'method' => $method,
-                    'url' => $url,
-                    'headers' => $headers,
-                    'body' => $body,
-                ];
-
-                $response = $this->responses[$this->index] ?? new HttpResponse(500, [], 'No fake response configured.');
-                ++$this->index;
-
-                return $response;
-            }
-        };
+        return new CiHttpClient($mock);
     }
 }

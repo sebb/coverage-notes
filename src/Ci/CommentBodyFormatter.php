@@ -16,10 +16,16 @@ final readonly class CommentBodyFormatter
             return $marker . "\n" . $markdownReport;
         }
 
-        $truncated = substr($markdownReport, 0, $maxReportBytes);
+        $truncated = mb_strcut($markdownReport, 0, $maxReportBytes, 'UTF-8');
         $lastNewline = strrpos($truncated, "\n");
         if ($lastNewline !== false) {
             $truncated = substr($truncated, 0, $lastNewline);
+        }
+
+        $openDetails = preg_match_all('/<details\b[^>]*>/i', $truncated);
+        $closeDetails = preg_match_all('/<\/details>/i', $truncated);
+        if (is_int($openDetails) && is_int($closeDetails) && $openDetails > $closeDetails) {
+            $truncated .= str_repeat("\n</details>", $openDetails - $closeDetails);
         }
 
         return $marker . "\n" . $truncated . "\n" . $truncationNotice . "\n";

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Ci;
 
 use Sebb\QualityNotes\Git\GitAuthor;
+use Sebb\QualityNotes\Git\GitRemoteAuth;
 
 final readonly class CiContext
 {
@@ -24,50 +25,44 @@ final readonly class CiContext
     ) {
     }
 
-    public function buildAuthenticatedPushUrl(?string $existingRemoteUrl): ?string
+    public function buildGitRemoteAuth(?string $existingRemoteUrl): ?GitRemoteAuth
     {
         if ($this->provider !== CiProvider::GitLab || $this->gitPushToken === null || $this->gitPushToken === '') {
             return null;
         }
 
-        if ($existingRemoteUrl !== null) {
-            if (!$this->isHttpUrl($existingRemoteUrl)) {
+        $targetUrl = $existingRemoteUrl;
+        if ($targetUrl === null) {
+            if ($this->gitProjectUrl === null) {
                 return null;
             }
 
-            return $this->injectGitLabToken($existingRemoteUrl, $this->gitPushToken);
+            $projectUrl = rtrim($this->gitProjectUrl, '/');
+            $targetUrl = str_ends_with($projectUrl, '.git') ? $projectUrl : $projectUrl . '.git';
         }
 
-        if ($this->gitProjectUrl === null || !$this->isHttpUrl($this->gitProjectUrl)) {
+        if (!str_starts_with(strtolower($targetUrl), 'https://')) {
             return null;
         }
 
-        $projectUrl = rtrim($this->gitProjectUrl, '/');
-        if (!str_ends_with($projectUrl, '.git')) {
-            $projectUrl .= '.git';
-        }
-
-        return $this->injectGitLabToken($projectUrl, $this->gitPushToken);
-    }
-
-    private function isHttpUrl(string $url): bool
-    {
-        return str_starts_with(strtolower($url), 'http://')
-            || str_starts_with(strtolower($url), 'https://');
-    }
-
-    private function injectGitLabToken(string $url, string $token): ?string
-    {
-        if (preg_match('#^(https?://)(?:[^/@]*@)?([^/@]+)(/.*)?$#i', $url, $matches) !== 1) {
+        $cleanUrl = $this->stripHttpsUserInfo($targetUrl);
+        if ($cleanUrl === null) {
             return null;
         }
 
-        return sprintf(
-            '%sgitlab-ci-token:%s@%s%s',
-            $matches[1],
-            rawurlencode($token),
-            $matches[2],
-            $matches[3] ?? '',
+        return new GitRemoteAuth(
+            remoteUrl: $cleanUrl,
+            authorizationHeader: 'Basic ' . base64_encode('gitlab-ci-token:' . $this->gitPushToken),
+            secretToRedact: $this->gitPushToken,
         );
+    }
+
+    private function stripHttpsUserInfo(string $url): ?string
+    {
+        if (preg_match('#^(https://)(?:[^/@]*@)?([^/@]+)(/.*)?$#i', $url, $matches) !== 1) {
+            return null;
+        }
+
+        return sprintf('%s%s%s', $matches[1], $matches[2], $matches[3] ?? '');
     }
 }

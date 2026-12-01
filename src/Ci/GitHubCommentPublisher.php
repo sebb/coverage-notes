@@ -12,7 +12,7 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
     private const int MAX_PAGES = 100;
 
     public function __construct(
-        private HttpClientInterface $httpClient = new StreamHttpClient(),
+        private CiHttpClient $httpClient = new CiHttpClient(),
         private CommentBodyFormatter $bodyFormatter = new CommentBodyFormatter(),
     ) {
     }
@@ -34,11 +34,12 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
             'User-Agent' => 'quality-notes',
         ];
 
-        $commentAuthor = $this->resolveCommentAuthor($context->apiBaseUrl, $headers);
+        $resolvedAuthor = $this->resolveCommentAuthor($context->apiBaseUrl, $headers);
         $existingCommentId = $this->findExistingCommentId(
             sprintf('%s/repos/%s/issues/%s/comments?per_page=100', $context->apiBaseUrl, $context->repositoryId, rawurlencode($context->pullRequestId)),
             $headers,
-            $commentAuthor,
+            $resolvedAuthor,
+            $context->apiBaseUrl,
         );
 
         $truncationNotice = $context->runUrl !== null
@@ -75,28 +76,28 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
     /**
      * @param array<string, string> $headers
      */
-    private function resolveCommentAuthor(string $apiBaseUrl, array $headers): string
+    private function resolveCommentAuthor(string $apiBaseUrl, array $headers): ?string
     {
         $response = $this->httpClient->request('GET', $apiBaseUrl . '/user', $headers);
         if (!$response->isSuccessful()) {
-            return 'github-actions[bot]';
+            return null;
         }
 
         try {
             $decoded = $response->decodeJson('GitHub /user response');
         } catch (RuntimeException) {
-            return 'github-actions[bot]';
+            return null;
         }
 
         $login = $decoded['login'] ?? null;
 
-        return is_string($login) && $login !== '' ? $login : 'github-actions[bot]';
+        return is_string($login) && $login !== '' ? $login : null;
     }
 
     /**
      * @param array<string, string> $headers
      */
-    private function findExistingCommentId(string $initialUrl, array $headers, string $commentAuthor): ?int
+    private function findExistingCommentId(string $initialUrl, array $headers, ?string $resolvedAuthor, string $apiBaseUrl): ?int
     {
         $markerPrefix = self::MARKER . "\n";
         $nextUrl = $initialUrl;
@@ -109,19 +110,19 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
 
             $comments = $response->decodeJson('GitHub PR comments response');
             foreach ($comments as $comment) {
-                $matchedId = $this->extractMatchingCommentId($comment, $commentAuthor, $markerPrefix);
+                $matchedId = $this->extractMatchingCommentId($comment, $resolvedAuthor, $markerPrefix);
                 if ($matchedId !== null) {
                     return $matchedId;
                 }
             }
 
-            $nextUrl = $this->extractNextLink($response->getHeader('link'));
+            $nextUrl = $this->extractNextLink($response->getHeader('link'), $apiBaseUrl);
         }
 
         return null;
     }
 
-    private function extractMatchingCommentId(mixed $comment, string $commentAuthor, string $markerPrefix): ?int
+    private function extractMatchingCommentId(mixed $comment, ?string $resolvedAuthor, string $markerPrefix): ?int
     {
         if (!is_array($comment)) {
             return null;
@@ -133,7 +134,10 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
         $userType = is_array($user) ? ($user['type'] ?? null) : null;
         $commentId = $comment['id'] ?? null;
 
-        $isAuthorizedAuthor = $userLogin === $commentAuthor || $userType === 'Bot';
+        $isAuthorizedAuthor = $resolvedAuthor !== null
+            ? $userLogin === $resolvedAuthor
+            : ($userLogin === 'github-actions[bot]' || $userType === 'Bot');
+
         if ($isAuthorizedAuthor && is_string($body) && str_starts_with($body, $markerPrefix) && is_int($commentId)) {
             return $commentId;
         }
@@ -141,16 +145,41 @@ final readonly class GitHubCommentPublisher implements CommentPublisherInterface
         return null;
     }
 
-    private function extractNextLink(?string $linkHeader): ?string
+    private function extractNextLink(?string $linkHeader, string $apiBaseUrl): ?string
     {
         if ($linkHeader === null || $linkHeader === '') {
             return null;
         }
 
-        if (preg_match('/<([^>]+)>;\s*rel="next"/', $linkHeader, $matches) === 1) {
-            return $matches[1];
+        if (preg_match('/<([^>]+)>;\s*rel="next"/', $linkHeader, $matches) !== 1) {
+            return null;
         }
 
-        return null;
+        $nextUrl = $matches[1];
+        if (!$this->hasSameHttpsOrigin($apiBaseUrl, $nextUrl)) {
+            throw new RuntimeException(sprintf('Refusing to follow GitHub pagination Link to a different or insecure origin "%s".', $nextUrl));
+        }
+
+        return $nextUrl;
+    }
+
+    private function hasSameHttpsOrigin(string $baseUrl, string $candidateUrl): bool
+    {
+        $baseParts = parse_url($baseUrl);
+        $candidateParts = parse_url($candidateUrl);
+        if (!is_array($baseParts) || !is_array($candidateParts)) {
+            return false;
+        }
+
+        $baseScheme = strtolower($baseParts['scheme'] ?? '');
+        $candidateScheme = strtolower($candidateParts['scheme'] ?? '');
+        $baseHost = strtolower($baseParts['host'] ?? '');
+        $candidateHost = strtolower($candidateParts['host'] ?? '');
+        if ($baseScheme !== 'https' || $candidateScheme !== 'https' || $baseHost === '' || $candidateHost === '') {
+            return false;
+        }
+
+        return $baseHost === $candidateHost
+            && ($baseParts['port'] ?? 443) === ($candidateParts['port'] ?? 443);
     }
 }

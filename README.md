@@ -100,7 +100,7 @@ In the default `auto` mode, the action:
 | `mode` | `auto` | `auto`, `compare`, or `record` |
 | `clover-file` | `''` | Path to the Clover XML coverage report (optional) |
 | `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
-| `base-branch` | `main` | Base branch name to compare against and record on in `auto` mode |
+| `base-branch` | `''` | Base branch name override (auto-detected from PR base or repository default branch) |
 | `strategy` | `merge-base` | Baseline lookup strategy: `merge-base` or `direct` |
 | `fail-under` | `''` | Minimum required overall coverage percentage |
 | `max-drop` | `''` | Maximum allowed coverage drop compared to baseline |

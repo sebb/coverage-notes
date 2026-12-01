@@ -75,8 +75,12 @@ final readonly class CiContextResolver
         }
 
         $serverHost = $this->readEnv($env, 'CI_SERVER_HOST') ?? 'gitlab.com';
+        $repositoryId = $this->readEnv($env, 'CI_MERGE_REQUEST_TARGET_PROJECT_ID') ?? $this->readEnv($env, 'CI_PROJECT_ID');
+        $targetProjectPath = $this->readEnv($env, 'CI_MERGE_REQUEST_TARGET_PROJECT_PATH');
         $projectPath = $this->readEnv($env, 'CI_PROJECT_PATH');
-        $gitProjectUrl = $this->readEnv($env, 'CI_PROJECT_URL')
+        $gitProjectUrl = $this->readEnv($env, 'CI_MERGE_REQUEST_TARGET_PROJECT_URL')
+            ?? ($targetProjectPath !== null ? sprintf('https://%s/%s', $serverHost, ltrim($targetProjectPath, '/')) : null)
+            ?? $this->readEnv($env, 'CI_PROJECT_URL')
             ?? ($projectPath !== null ? sprintf('https://%s/%s', $serverHost, ltrim($projectPath, '/')) : null);
 
         return new CiContext(
@@ -85,7 +89,7 @@ final readonly class CiContextResolver
             isDefaultBranchPush: $isDefaultBranchPush,
             pullRequestId: $mrIid,
             apiBaseUrl: $apiBaseUrl,
-            repositoryId: $this->readEnv($env, 'CI_PROJECT_ID'),
+            repositoryId: $repositoryId,
             commentToken: $commentToken,
             gitPushToken: $gitPushToken,
             gitProjectUrl: $gitProjectUrl,
@@ -100,8 +104,10 @@ final readonly class CiContextResolver
      */
     private function resolveGitHub(array $env, ?string $baseBranchOverride): CiContext
     {
-        $baseBranch = $baseBranchOverride ?? $this->readEnv($env, 'GITHUB_BASE_REF') ?? 'main';
-        $recordBranch = $baseBranchOverride ?? 'main';
+        $eventPayload = $this->readGitHubEventPayload($env);
+        $defaultBranch = $this->extractDefaultBranchFromEvent($eventPayload) ?? 'main';
+        $baseBranch = $baseBranchOverride ?? $this->readEnv($env, 'GITHUB_BASE_REF') ?? $defaultBranch;
+        $recordBranch = $baseBranchOverride ?? $defaultBranch;
         $eventName = $this->readEnv($env, 'GITHUB_EVENT_NAME');
         $refName = $this->readEnv($env, 'GITHUB_REF_NAME');
         $isDefaultBranchPush = $eventName === 'push' && $refName === $recordBranch;
@@ -117,7 +123,7 @@ final readonly class CiContextResolver
             provider: CiProvider::GitHub,
             baseBranch: $baseBranch,
             isDefaultBranchPush: $isDefaultBranchPush,
-            pullRequestId: $this->resolveGitHubPullRequestId($env),
+            pullRequestId: $this->resolveGitHubPullRequestId($env, $eventPayload),
             apiBaseUrl: rtrim($this->readEnv($env, 'GITHUB_API_URL') ?? 'https://api.github.com', '/'),
             repositoryId: $repository,
             commentToken: $this->readEnv($env, 'GH_TOKEN') ?? $this->readEnv($env, 'GITHUB_TOKEN'),
@@ -130,20 +136,20 @@ final readonly class CiContextResolver
     }
 
     /**
-     * @param array<string, mixed> $env
+     * @param array<string, mixed>     $env
+     * @param ?array<array-key, mixed> $eventPayload
      */
-    private function resolveGitHubPullRequestId(array $env): ?string
+    private function resolveGitHubPullRequestId(array $env, ?array $eventPayload): ?string
     {
         $prNumber = $this->readEnv($env, 'GITHUB_PR_NUMBER');
         if ($prNumber !== null && preg_match('/^\d+$/', $prNumber) === 1) {
             return $prNumber;
         }
 
-        $eventPath = $this->readEnv($env, 'GITHUB_EVENT_PATH');
-        if ($eventPath !== null) {
-            $fromEvent = $this->extractPullRequestNumberFromEventFile($eventPath);
-            if ($fromEvent !== null) {
-                return $fromEvent;
+        if ($eventPayload !== null && isset($eventPayload['pull_request']) && is_array($eventPayload['pull_request'])) {
+            $number = $eventPayload['pull_request']['number'] ?? null;
+            if (is_int($number) || (is_string($number) && preg_match('/^\d+$/', $number) === 1)) {
+                return (string) $number;
             }
         }
 
@@ -155,9 +161,29 @@ final readonly class CiContextResolver
         return null;
     }
 
-    private function extractPullRequestNumberFromEventFile(string $eventPath): ?string
+    /**
+     * @param ?array<array-key, mixed> $eventPayload
+     */
+    private function extractDefaultBranchFromEvent(?array $eventPayload): ?string
     {
-        if (!is_file($eventPath)) {
+        if ($eventPayload === null || !isset($eventPayload['repository']) || !is_array($eventPayload['repository'])) {
+            return null;
+        }
+
+        $defaultBranch = $eventPayload['repository']['default_branch'] ?? null;
+
+        return is_string($defaultBranch) && trim($defaultBranch) !== '' ? trim($defaultBranch) : null;
+    }
+
+    /**
+     * @param array<string, mixed> $env
+     *
+     * @return ?array<array-key, mixed>
+     */
+    private function readGitHubEventPayload(array $env): ?array
+    {
+        $eventPath = $this->readEnv($env, 'GITHUB_EVENT_PATH');
+        if ($eventPath === null || !is_file($eventPath)) {
             return null;
         }
 
@@ -167,16 +193,8 @@ final readonly class CiContextResolver
         }
 
         $decoded = json_decode($raw, true);
-        if (!is_array($decoded) || !isset($decoded['pull_request']) || !is_array($decoded['pull_request'])) {
-            return null;
-        }
 
-        $number = $decoded['pull_request']['number'] ?? null;
-        if (is_int($number) || (is_string($number) && preg_match('/^\d+$/', $number) === 1)) {
-            return (string) $number;
-        }
-
-        return null;
+        return is_array($decoded) ? $decoded : null;
     }
 
     private function normalizeBaseBranch(?string $baseBranchOverride, string $remote): ?string
@@ -185,19 +203,19 @@ final readonly class CiContextResolver
             return null;
         }
 
-        $trimmed = trim($baseBranchOverride);
-        if ($trimmed === '') {
+        $normalized = ltrim(trim($baseBranchOverride), '/');
+        if ($normalized === '') {
             return null;
         }
 
-        $remotePrefix = $remote . '/';
-        if (str_starts_with($trimmed, $remotePrefix)) {
-            $stripped = substr($trimmed, strlen($remotePrefix));
-
-            return $stripped !== '' ? $stripped : null;
+        foreach (['refs/heads/', sprintf('refs/remotes/%s/', $remote), $remote . '/'] as $prefix) {
+            if (str_starts_with($normalized, $prefix)) {
+                $normalized = substr($normalized, strlen($prefix));
+                break;
+            }
         }
 
-        return $trimmed;
+        return $normalized !== '' ? $normalized : null;
     }
 
     /**
