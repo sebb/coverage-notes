@@ -138,11 +138,12 @@ final readonly class MarkdownFormatter
             return $lines;
         }
 
-        $lines[] = '';
-        $lines[] = '#### Coverage Changes';
-        $lines[] = '';
-
-        return $this->appendCoverageItemTable($lines, $diff->changedItems);
+        return $this->appendCollapsibleSection(
+            $lines,
+            'Coverage Changes',
+            count($diff->changedItems),
+            $this->appendCoverageItemTable([], $diff->changedItems),
+        );
     }
 
     /**
@@ -174,17 +175,16 @@ final readonly class MarkdownFormatter
             return $lines;
         }
 
-        $lines[] = '';
-        $lines[] = '#### Complexity Changes';
-        $lines[] = '';
-        $lines[] = '| Class / File | Cognitive (Max/Total) | Cyclomatic (Max/Total) | Change |';
-        $lines[] = '| :--- | ---: | ---: | :--- |';
+        $tableLines = [
+            '| Class / File | Cognitive (Max/Total) | Cyclomatic (Max/Total) | Change |',
+            '| :--- | ---: | ---: | :--- |',
+        ];
 
         foreach ($this->sortComplexityItems($diff->changedItems) as $itemDiff) {
-            $lines[] = $this->formatComplexityItemRow($itemDiff);
+            $tableLines[] = $this->formatComplexityItemRow($itemDiff);
         }
 
-        return $lines;
+        return $this->appendCollapsibleSection($lines, 'Complexity Changes', count($diff->changedItems), $tableLines);
     }
 
     /**
@@ -198,15 +198,33 @@ final readonly class MarkdownFormatter
             return $lines;
         }
 
-        $lines[] = '';
-        $lines[] = '#### Type Coverage Changes';
-        $lines[] = '';
-        $lines[] = '| Class / File | Type Coverage | Change | Declarations |';
-        $lines[] = '| :--- | ---: | :--- | ---: |';
+        $tableLines = [
+            '| Class / File | Type Coverage | Change | Declarations |',
+            '| :--- | ---: | :--- | ---: |',
+        ];
 
         foreach ($this->sortTypeItems($diff->changedItems) as $itemDiff) {
-            $lines[] = $this->formatTypeItemRow($itemDiff);
+            $tableLines[] = $this->formatTypeItemRow($itemDiff);
         }
+
+        return $this->appendCollapsibleSection($lines, 'Type Coverage Changes', count($diff->changedItems), $tableLines);
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param list<string> $contentLines
+     *
+     * @return list<string>
+     */
+    private function appendCollapsibleSection(array $lines, string $title, int $itemCount, array $contentLines): array
+    {
+        $lines[] = '';
+        $lines[] = '<details>';
+        $lines[] = sprintf('<summary><strong>%s</strong> (%d)</summary>', $title, $itemCount);
+        $lines[] = '';
+        array_push($lines, ...$contentLines);
+        $lines[] = '';
+        $lines[] = '</details>';
 
         return $lines;
     }
