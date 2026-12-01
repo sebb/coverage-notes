@@ -36,7 +36,7 @@ final readonly class MarkdownFormatter
 
         if ($diff->baseline === null) {
             return implode("\n", [
-                sprintf('### 📊 Coverage: %.2f%%', $project->percentage),
+                sprintf('### 📊 Test Coverage: %.2f%%', $project->percentage),
                 '',
                 sprintf(
                     '%d/%d statements%s · *No baseline coverage note found*',
@@ -60,7 +60,7 @@ final readonly class MarkdownFormatter
         };
 
         $lines = [
-            sprintf('### %s Coverage: %.2f%%%s', $emoji, $project->percentage, $deltaSuffix),
+            sprintf('### %s Test Coverage: %.2f%%%s', $emoji, $project->percentage, $deltaSuffix),
             '',
             sprintf(
                 '%s vs `%s`%s · %d/%d statements%s',
@@ -140,7 +140,7 @@ final readonly class MarkdownFormatter
 
         return $this->appendCollapsibleSection(
             $lines,
-            'Coverage Changes',
+            'Test Coverage Changes',
             count($diff->changedItems),
             $this->appendCoverageItemTable([], $diff->changedItems, $newFileCoverageThreshold),
         );
@@ -154,7 +154,7 @@ final readonly class MarkdownFormatter
      */
     private function appendCoverageItemTable(array $lines, array $changedItems, float $newFileCoverageThreshold = 0.0): array
     {
-        $lines[] = '| Class / File | Coverage | Change | Statements |';
+        $lines[] = '| Class / File | Test Coverage | Change | Statements |';
         $lines[] = '| :--- | ---: | :--- | ---: |';
 
         foreach ($this->sortCoverageItems($changedItems, $newFileCoverageThreshold) as $itemDiff) {
@@ -238,7 +238,7 @@ final readonly class MarkdownFormatter
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
         $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
 
-        return sprintf('| Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| Test Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
 
     private function formatCrapSummaryRow(CoverageDiff $diff): string
@@ -657,7 +657,7 @@ final readonly class MarkdownFormatter
     {
         /** @var array<string, ?object{baselineCommit: ?string, commitsBehindTarget: int}> $sections */
         $sections = [
-            'Coverage' => $diff->coverage,
+            'Test Coverage' => $diff->coverage,
             'Complexity' => $diff->complexity,
             'Types' => $diff->types,
         ];

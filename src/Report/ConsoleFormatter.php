@@ -49,7 +49,7 @@ final readonly class ConsoleFormatter
 
         if ($diff->baseline === null) {
             $output->writeln(sprintf(
-                '<info>Coverage:</info> <options=bold>%.2f%%</> (%d/%d statements%s) — <comment>no baseline note found</comment>',
+                '<info>Test Coverage:</info> <options=bold>%.2f%%</> (%d/%d statements%s) — <comment>no baseline note found</comment>',
                 $project->percentage,
                 $project->covered,
                 $project->statements,
@@ -62,7 +62,7 @@ final readonly class ConsoleFormatter
         $percentageDelta = $diff->projectPercentageDelta ?? 0.0;
         if ($percentageDelta === 0.0) {
             $output->writeln(sprintf(
-                '<info>Overall Coverage:</info> <options=bold>%.2f%%</> (<fg=gray>unchanged</> vs %s | %d/%d statements%s)',
+                '<info>Test Coverage:</info> <options=bold>%.2f%%</> (<fg=gray>unchanged</> vs %s | %d/%d statements%s)',
                 $project->percentage,
                 $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
                 $project->covered,
@@ -71,7 +71,7 @@ final readonly class ConsoleFormatter
             ));
         } else {
             $output->writeln(sprintf(
-                '<info>Overall Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs %s | %d/%d statements%s)',
+                '<info>Test Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs %s | %d/%d statements%s)',
                 $diff->baseline->project->percentage,
                 $project->percentage,
                 $this->formatColoredPercentDelta($percentageDelta),

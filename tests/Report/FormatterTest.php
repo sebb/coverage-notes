@@ -35,10 +35,10 @@ final class FormatterTest extends TestCase
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput);
-        self::assertStringContainsString('Coverage: 80.00% (40/50 statements) — no baseline note found', $consoleOutput->fetch());
+        self::assertStringContainsString('Test Coverage: 80.00% (40/50 statements) — no baseline note found', $consoleOutput->fetch());
 
         $markdown = (new MarkdownFormatter())->format($diff);
-        self::assertStringContainsString('### 📊 Coverage: 80.00%', $markdown);
+        self::assertStringContainsString('### 📊 Test Coverage: 80.00%', $markdown);
         self::assertStringContainsString('40/50 statements · *No baseline coverage note found*', $markdown);
 
         $json = (new JsonFormatter())->format($diff);
@@ -63,13 +63,13 @@ final class FormatterTest extends TestCase
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput);
         $consoleText = $consoleOutput->fetch();
-        self::assertStringContainsString('Overall Coverage: 80.00% (unchanged vs abc1234 | 40/50 statements)', $consoleText);
+        self::assertStringContainsString('Test Coverage: 80.00% (unchanged vs abc1234 | 40/50 statements)', $consoleText);
         self::assertStringNotContainsString('➔', $consoleText);
         self::assertDoesNotMatchRegularExpression('/(?<!\d)0\.00%/', $consoleText);
         self::assertStringContainsString('No item-level coverage changes.', $consoleText);
 
         $markdown = (new MarkdownFormatter())->format($diff);
-        self::assertStringContainsString('### ⚪ Coverage: 80.00%', $markdown);
+        self::assertStringContainsString('### ⚪ Test Coverage: 80.00%', $markdown);
         self::assertStringContainsString('No coverage changes vs `abc1234` · 40/50 statements', $markdown);
         self::assertStringNotContainsString('➔', $markdown);
         self::assertDoesNotMatchRegularExpression('/(?<!\d)0\.00%/', $markdown);
@@ -111,7 +111,7 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('was 20/20', $consoleText);
 
         $markdown = (new MarkdownFormatter())->format($diff);
-        self::assertStringContainsString('### 🔴 Coverage: 80.00% (-5.00%)', $markdown);
+        self::assertStringContainsString('### 🔴 Test Coverage: 80.00% (-5.00%)', $markdown);
         self::assertStringContainsString('Down from 85.00% vs `fedcba9` *(2 commits behind target)* · 80/100 statements', $markdown);
         self::assertStringContainsString('| `App\Service\DroppedService` | 70.00% | 🔴 **-20.00%** | 35/50 |', $markdown);
         self::assertStringContainsString('| `App\Service\AddedService` | 90.00% | 🆕 New | 18/20 |', $markdown);
@@ -158,7 +158,7 @@ final class FormatterTest extends TestCase
         $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'b6c5271abcdef'));
         $markdown = (new MarkdownFormatter())->format($diff);
 
-        self::assertStringContainsString('### ⚪ Coverage: 80.00%', $markdown);
+        self::assertStringContainsString('### ⚪ Test Coverage: 80.00%', $markdown);
         self::assertStringContainsString('Unchanged vs `b6c5271` · 124/155 statements', $markdown);
         self::assertStringNotContainsString('➔', $markdown);
         self::assertDoesNotMatchRegularExpression('/(?<!\d)0\.00%/', $markdown);
@@ -295,12 +295,12 @@ final class FormatterTest extends TestCase
         $markdown = (new MarkdownFormatter())->format($qualityDiff);
         self::assertStringContainsString('### 📊 Quality Summary', $markdown);
         self::assertStringContainsString('Compared against `1234567`', $markdown);
-        self::assertStringContainsString('| Coverage | 80.00% | 86.00% (86/100) | 🟢 **+6.00%** |', $markdown);
+        self::assertStringContainsString('| Test Coverage | 80.00% | 86.00% (86/100) | 🟢 **+6.00%** |', $markdown);
         self::assertStringContainsString('| Max CRAP | 22.00 | 14.00 | 🟢 **-8.00** |', $markdown);
         self::assertStringContainsString('| Cognitive Complexity | max 10 · avg 2.50 | max 6 · avg 1.83 | 🟢 **max -4 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Cyclomatic Complexity | max 8 · avg 3.00 | max 6 · avg 2.33 | 🟢 **max -2 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Type Coverage | 90.00% | 100.00% (20/20) | 🟢 **+10.00%** |', $markdown);
-        self::assertStringContainsString("<details>\n<summary><strong>Coverage Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Test Coverage Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
         self::assertStringContainsString("<details>\n<summary><strong>Complexity Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
         self::assertStringContainsString('| `App\Service\OrderService` | 6 / 6 | 6 / 8 | 🟢 **cog max -4 · cyc max -2** |', $markdown);
         self::assertStringContainsString("<details>\n<summary><strong>Type Coverage Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
@@ -309,7 +309,7 @@ final class FormatterTest extends TestCase
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($qualityDiff, $consoleOutput);
         $consoleText = $consoleOutput->fetch();
-        self::assertStringContainsString('Overall Coverage: 80.00% ➔ 86.00%', $consoleText);
+        self::assertStringContainsString('Test Coverage: 80.00% ➔ 86.00%', $consoleText);
         self::assertStringContainsString('Max CRAP 14.00', $consoleText);
         self::assertStringContainsString('Cognitive Complexity: max 10 ➔ 6', $consoleText);
         self::assertStringContainsString('Cyclomatic Complexity: max 8 ➔ 6', $consoleText);
@@ -357,7 +357,7 @@ final class FormatterTest extends TestCase
 
         $markdown = (new MarkdownFormatter())->format($multiNoBaseDiff);
         self::assertStringContainsString('*No baseline quality note found*', $markdown);
-        self::assertStringContainsString('| Coverage | — | 85.00% (85/100) | 🆕 No baseline |', $markdown);
+        self::assertStringContainsString('| Test Coverage | — | 85.00% (85/100) | 🆕 No baseline |', $markdown);
         self::assertStringContainsString('| Max CRAP | — | 42.50 (2 > 30) | — |', $markdown);
         self::assertStringContainsString('| Cognitive Complexity | — | max 16 · avg 9.00 (1 > 15) | 🆕 No baseline |', $markdown);
         self::assertStringContainsString('| Cyclomatic Complexity | — | max 4 · avg 3.00 | 🆕 No baseline |', $markdown);
@@ -455,7 +455,7 @@ final class FormatterTest extends TestCase
 
         $markdown = (new MarkdownFormatter())->format($diff);
         self::assertStringContainsString('Compared against `fedcba9` *(3 commits behind target)*', $markdown);
-        self::assertStringContainsString('| Coverage | 90.00% | 84.00% (84/100) | 🔴 **-6.00%** |', $markdown);
+        self::assertStringContainsString('| Test Coverage | 90.00% | 84.00% (84/100) | 🔴 **-6.00%** |', $markdown);
         self::assertStringContainsString('| Max CRAP | 25.00 | 40.00 (1 > 30) | 🔴 **+15.00** |', $markdown);
         self::assertStringContainsString('| Cognitive Complexity | max 18 · avg 4.00 (1 > 15) | max 20 · avg 4.73 (2 > 15) | 🔴 **max +2 · avg +0.73 · hotspots +1** |', $markdown);
         self::assertStringContainsString('| Cyclomatic Complexity | max 10 · avg 3.00 | max 12 · avg 2.91 | 🔴 **max +2 · avg -0.09** |', $markdown);
@@ -493,7 +493,7 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesBase, $typesBase, 'fedcba987654'),
         );
         $unchangedMarkdown = (new MarkdownFormatter())->format($unchangedDiff);
-        self::assertStringContainsString('| Coverage | 90.00% | 90.00% (90/100) | ⚪ Unchanged |', $unchangedMarkdown);
+        self::assertStringContainsString('| Test Coverage | 90.00% | 90.00% (90/100) | ⚪ Unchanged |', $unchangedMarkdown);
         self::assertStringContainsString('| Max CRAP | 25.00 | 25.00 | ⚪ Unchanged |', $unchangedMarkdown);
         self::assertStringContainsString('| Cognitive Complexity | max 18 · avg 4.00 (1 > 15) | max 18 · avg 4.00 (1 > 15) | ⚪ Unchanged |', $unchangedMarkdown);
         self::assertStringContainsString('| Cyclomatic Complexity | max 10 · avg 3.00 | max 10 · avg 3.00 | ⚪ Unchanged |', $unchangedMarkdown);
@@ -502,7 +502,7 @@ final class FormatterTest extends TestCase
         $unchangedConsole = new BufferedOutput();
         (new ConsoleFormatter())->render($unchangedDiff, $unchangedConsole);
         $unchangedConsoleText = $unchangedConsole->fetch();
-        self::assertStringContainsString('Overall Coverage: 90.00% (unchanged vs fedcba9 | 90/100 statements | Max CRAP 25.00)', $unchangedConsoleText);
+        self::assertStringContainsString('Test Coverage: 90.00% (unchanged vs fedcba9 | 90/100 statements | Max CRAP 25.00)', $unchangedConsoleText);
         self::assertStringContainsString('Cognitive Complexity: max 18 (unchanged vs fedcba9 | avg 4.00, 1 hotspots)', $unchangedConsoleText);
         self::assertStringContainsString('Cyclomatic Complexity: max 10 (unchanged | avg 3.00, 10 methods)', $unchangedConsoleText);
         self::assertStringContainsString('Type Coverage: 90.00% (unchanged vs fedcba9 | 18/20 declarations)', $unchangedConsoleText);
@@ -535,7 +535,7 @@ final class FormatterTest extends TestCase
         (new ConsoleFormatter())->render($diff, $consoleOutput);
         $consoleText = $consoleOutput->fetch();
 
-        self::assertStringContainsString('Overall Coverage: 80.00% (unchanged vs b6c5271 | 44/55 statements)', $consoleText);
+        self::assertStringContainsString('Test Coverage: 80.00% (unchanged vs b6c5271 | 44/55 statements)', $consoleText);
         self::assertStringNotContainsString('➔', $consoleText);
         self::assertStringContainsString('UNCHANGED', $consoleText);
         self::assertStringContainsString('unchanged', $consoleText);
@@ -728,7 +728,7 @@ final class FormatterTest extends TestCase
 
         $markdown = (new MarkdownFormatter())->format($diff);
         self::assertStringContainsString(
-            'Compared against Coverage: `aaa1111` *(2 commits behind target)* · Complexity, Types: `bbb2222`',
+            'Compared against Test Coverage: `aaa1111` *(2 commits behind target)* · Complexity, Types: `bbb2222`',
             $markdown,
         );
     }
