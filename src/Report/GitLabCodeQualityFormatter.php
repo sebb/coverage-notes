@@ -11,15 +11,6 @@ use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Snapshot\MethodHotspot;
 
-/**
- * @phpstan-type CodeQualityFinding array{
- *     description: string,
- *     check_name: string,
- *     fingerprint: string,
- *     severity: string,
- *     location: array{path: string, lines: array{begin: int}}
- * }
- */
 final readonly class GitLabCodeQualityFormatter
 {
     public function format(QualityDiff $diff, float $newFileCoverageThreshold = 0.0, int &$skippedNonRelativePaths = 0): string
@@ -36,16 +27,16 @@ final readonly class GitLabCodeQualityFormatter
             ...$this->collectTypeCoverageFindings($diff, $seedCounts, $skippedNonRelativePaths),
         ];
 
-        usort($findings, static fn (array $a, array $b): int => [
-            $a['location']['path'],
-            $a['location']['lines']['begin'],
-            $a['check_name'],
-            $a['fingerprint'],
+        usort($findings, static fn (CodeQualityFinding $a, CodeQualityFinding $b): int => [
+            $a->path,
+            $a->line,
+            $a->checkName,
+            $a->fingerprint,
         ] <=> [
-            $b['location']['path'],
-            $b['location']['lines']['begin'],
-            $b['check_name'],
-            $b['fingerprint'],
+            $b->path,
+            $b->line,
+            $b->checkName,
+            $b->fingerprint,
         ]);
 
         return json_encode($findings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
@@ -81,7 +72,7 @@ final readonly class GitLabCodeQualityFormatter
                     ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD,
                 ),
                 checkName: $checkName,
-                severity: $value >= 30 ? 'critical' : 'major',
+                severity: $value >= 30 ? CodeQualitySeverity::Critical : CodeQualitySeverity::Major,
                 path: $path,
                 line: $hotspot->line,
                 seed: sprintf('%s|%s|%s|%s', $checkName, $path, $hotspot->itemKey, $hotspot->methodName),
@@ -121,7 +112,7 @@ final readonly class GitLabCodeQualityFormatter
                     ItemMetrics::CRAP_HOTSPOT_THRESHOLD,
                 ),
                 checkName: $checkName,
-                severity: $hotspot->value >= 60.0 ? 'critical' : 'major',
+                severity: $hotspot->value >= 60.0 ? CodeQualitySeverity::Critical : CodeQualitySeverity::Major,
                 path: $path,
                 line: $hotspot->line,
                 seed: sprintf('%s|%s|%s|%s', $checkName, $path, $hotspot->itemKey, $hotspot->methodName),
@@ -175,8 +166,6 @@ final readonly class GitLabCodeQualityFormatter
 
     /**
      * @param array<string, int> $seedCounts
-     *
-     * @return CodeQualityFinding
      */
     private function buildCoverageFinding(
         ItemDiff $itemDiff,
@@ -184,7 +173,7 @@ final readonly class GitLabCodeQualityFormatter
         int $line,
         float $newFileCoverageThreshold,
         array &$seedCounts,
-    ): array {
+    ): CodeQualityFinding {
         if ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold) && $itemDiff->current !== null) {
             $checkName = 'quality-notes/low-new-file-coverage';
 
@@ -197,7 +186,7 @@ final readonly class GitLabCodeQualityFormatter
                     $itemDiff->current->statements,
                 ),
                 checkName: $checkName,
-                severity: $itemDiff->current->percentage <= 0.0 ? 'major' : 'minor',
+                severity: $itemDiff->current->percentage <= 0.0 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
                 path: $path,
                 line: $line,
                 seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
@@ -216,7 +205,7 @@ final readonly class GitLabCodeQualityFormatter
                 $itemDiff->current->percentage ?? 0.0,
             ),
             checkName: $checkName,
-            severity: abs($itemDiff->percentageDelta) >= 10.0 ? 'major' : 'minor',
+            severity: abs($itemDiff->percentageDelta) >= 10.0 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
             path: $path,
             line: $line,
             seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
@@ -263,7 +252,7 @@ final readonly class GitLabCodeQualityFormatter
                     $itemDiff->current->percentage ?? 0.0,
                 ),
                 checkName: $checkName,
-                severity: abs($itemDiff->percentageDelta) >= 10.0 ? 'major' : 'minor',
+                severity: abs($itemDiff->percentageDelta) >= 10.0 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
                 path: $path,
                 line: $location->line,
                 seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
@@ -276,34 +265,28 @@ final readonly class GitLabCodeQualityFormatter
 
     /**
      * @param array<string, int> $seedCounts
-     *
-     * @return CodeQualityFinding
      */
     private function buildFinding(
         string $description,
         string $checkName,
-        string $severity,
+        CodeQualitySeverity $severity,
         string $path,
         int $line,
         string $seed,
         array &$seedCounts,
-    ): array {
+    ): CodeQualityFinding {
         $count = ($seedCounts[$seed] ?? 0) + 1;
         $seedCounts[$seed] = $count;
         $uniqueSeed = $count > 1 ? sprintf('%s#%d', $seed, $count) : $seed;
 
-        return [
-            'description' => $description,
-            'check_name' => $checkName,
-            'fingerprint' => hash('sha256', $uniqueSeed),
-            'severity' => $severity,
-            'location' => [
-                'path' => $path,
-                'lines' => [
-                    'begin' => max(1, $line),
-                ],
-            ],
-        ];
+        return new CodeQualityFinding(
+            description: $description,
+            checkName: $checkName,
+            fingerprint: hash('sha256', $uniqueSeed),
+            severity: $severity,
+            path: $path,
+            line: $line,
+        );
     }
 
     private function formatMethodSymbol(MethodHotspot $hotspot): string
