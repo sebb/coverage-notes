@@ -23,38 +23,9 @@ return static function (ContainerConfigurator $container): void {
 
     $services->load('Sebb\\QualityNotes\\', '../src/')
         ->exclude([
-            '../src/Analysis/AnalysisResult.php',
-            '../src/Analysis/ComplexityAccumulator.php',
             '../src/ApplicationFactory.php',
-            '../src/Ci/CiContext.php',
-            '../src/Ci/CiMode.php',
-            '../src/Ci/CiProvider.php',
-            '../src/Ci/CommentAction.php',
-            '../src/Ci/HttpResponse.php',
-            '../src/Command/HistoryTarget.php',
-            '../src/Complexity/',
-            '../src/Coverage/CoverageSummary.php',
-            '../src/Coverage/ItemMetrics.php',
             '../src/DependencyInjection/',
-            '../src/Diff/*Diff.php',
-            '../src/Diff/ItemChangeType.php',
-            '../src/Diff/QualityGates.php',
-            '../src/Git/BaselineResolutionStrategy.php',
-            '../src/Git/GitAuthor.php',
             '../src/Git/GitNotesStorage.php',
-            '../src/Git/GitRemoteAuth.php',
-            '../src/Git/HistoryEntry.php',
-            '../src/Git/ResolvedBaseline.php',
-            '../src/Report/CodeQualityFinding.php',
-            '../src/Report/CodeQualityReport.php',
-            '../src/Report/CodeQualitySeverity.php',
-            '../src/Report/ReportFormat.php',
-            '../src/Snapshot/ItemLocation.php',
-            '../src/Snapshot/MethodHotspot.php',
-            '../src/Snapshot/MetricSection.php',
-            '../src/Snapshot/QualitySnapshot.php',
-            '../src/Snapshot/SourceMetadata.php',
-            '../src/Types/',
         ]);
 
     $services->set(SerializerInterface::class)
