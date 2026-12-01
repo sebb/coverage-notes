@@ -1,16 +1,23 @@
 # quality-notes
 
-Track and compare code quality evolution (currently PHPUnit code coverage) in CI using native **Git notes** (`refs/notes/quality`) — with no third-party SaaS (no Codecov/Coveralls), no duplicate test runs, and no commit-history pollution.
+Track and compare code quality evolution (code coverage, CRAP index, cognitive & cyclomatic complexity, and explicit type coverage) in CI using native **Git notes** (`refs/notes/quality`) — with no third-party SaaS (no Codecov/Coveralls/SonarCloud), no duplicate test runs, and no commit-history pollution.
 
 ## How It Works
 
-1. On pushes to your default branch (e.g. `main`), `quality-notes record` parses PHPUnit's Clover XML (`coverage.xml`) into a compact JSON summary containing:
-   - Project-wide statement totals and percentage
-   - Per-class (and procedural file fallback) breakdown
-2. It attaches that summary directly to the commit SHA using `git notes` under `refs/notes/quality` and pushes the notes ref to `origin`.
-3. On pull requests or subsequent commits, `quality-notes compare` fetches `refs/notes/quality`, resolves the baseline commit (using `git merge-base` by default, with automatic ancestor walk-back if a commit skipped CI), and reports the exact coverage evolution.
+1. On pushes to your default branch (e.g. `main`), `quality-notes record` collects metrics from PHPUnit Clover XML (`--clover=coverage.xml`) and/or native PHP AST source analysis (`--source=src`) into a sectioned JSON snapshot containing:
+   - `coverage`: project-wide and per-class statement totals, coverage percentage, and CRAP index (`max_crap`, `crap_hotspots > 30`) when present in Clover XML
+   - `complexity`: project-wide and per-class cyclomatic & cognitive complexity (`total`, `avg`, `max`, and cognitive `hotspots > 15`), methods, and NCLOC
+   - `types`: project-wide and per-class explicit PHP type-declaration coverage across parameters, return types, properties (including promoted), and class constants
+2. It attaches that snapshot directly to the commit SHA using `git notes` under `refs/notes/quality` (merging sections automatically when recording onto an already-annotated commit) and pushes the notes ref to `origin`.
+3. On pull requests or subsequent commits, `quality-notes compare` fetches `refs/notes/quality`, resolves the baseline commit per requested metric section (using `git merge-base` by default, with automatic ancestor walk-back if a commit skipped CI), and reports the exact evolution.
 
 Because Git stores notes outside `refs/heads/*` and `refs/tags/*`, normal `git clone`, `git pull`, and `git log` stay fast and clean, and branch protection rules on `main` do not block pushing notes.
+
+### Metric Definitions
+
+- **Cognitive & Cyclomatic Complexity**: Scored per named method and function (including anonymous-class methods and nested named functions without double-counting inside enclosing bodies). Closures and arrow functions contribute to their enclosing method's complexity (with `+1` cognitive nesting per SonarSource rules) and are not counted as separate methods. Cognitive complexity follows SonarSource rules (`match` is scored like `switch`, direct recursion only, and braced `else { if }` increases nesting whereas `elseif` / unbraced `else if` does not).
+- **Explicit Type Coverage**: Measures explicit native PHP type declarations across parameters, return types (excluding `__construct`, `__destruct`, and `__clone`), properties (including promoted properties), and class constants — including closure and arrow-function parameters and return types. Files or projects with `0` declarations report `100.00%` (consistent with `0`-statement coverage).
+- **CRAP Index**: Extracted from PHPUnit Clover XML `<line type="method" crap="...">` attributes when present (`crap_hotspots` counts methods strictly above `30`).
 
 ## Requirements
 
@@ -50,7 +57,7 @@ This outputs `build/quality-notes.phar`.
 
 ## GitHub Actions Usage
 
-Use the composite action directly in your workflow after running PHPUnit with `--coverage-clover=coverage.xml`:
+Use the composite action directly in your workflow after running PHPUnit with `--coverage-clover=coverage.xml` (or with `source` alone for AST-only metrics):
 
 ```yaml
 permissions:
@@ -73,16 +80,17 @@ jobs:
       - run: composer install --no-interaction --prefer-dist
       - run: vendor/bin/phpunit --coverage-clover=coverage.xml
 
-      - uses: sebb/quality-notes@v0.2.0
+      - uses: sebb/quality-notes@v0.3.1
         with:
           clover-file: coverage.xml
+          source: src
           base-branch: main
           max-drop: 0
           pr-comment: true
 ```
 
 In the default `auto` mode, the action:
-- Runs `compare` on every push and pull request (posting a Markdown table to the GitHub Actions Job Summary, optionally posting or updating a sticky PR comment when `pr-comment: true`, and printing the console report).
+- Runs `compare` on every push and pull request (posting a Markdown report to the GitHub Actions Job Summary, optionally posting or updating a sticky PR comment when `pr-comment: true`, and printing the console report).
 - Runs `record --push` when pushing to `base-branch`.
 
 ### Action Inputs
@@ -90,11 +98,18 @@ In the default `auto` mode, the action:
 | Input | Default | Description |
 | :--- | :--- | :--- |
 | `mode` | `auto` | `auto`, `compare`, or `record` |
-| `clover-file` | `coverage.xml` | Path to the Clover XML coverage report |
+| `clover-file` | `''` | Path to the Clover XML coverage report (optional) |
+| `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
 | `base-branch` | `main` | Base branch name to compare against and record on in `auto` mode |
 | `strategy` | `merge-base` | Baseline lookup strategy: `merge-base` or `direct` |
 | `fail-under` | `''` | Minimum required overall coverage percentage |
 | `max-drop` | `''` | Maximum allowed coverage drop compared to baseline |
+| `max-cognitive-complexity` | `''` | Maximum allowed cognitive complexity for any method/function |
+| `max-complexity-increase` | `''` | Maximum allowed increase in max cognitive complexity vs baseline |
+| `min-type-coverage` | `''` | Minimum required overall type coverage percentage |
+| `max-type-coverage-drop` | `''` | Maximum allowed type coverage drop vs baseline |
+| `max-crap` | `''` | Maximum allowed CRAP index for any method |
+| `new-file-coverage-threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage (default: `0`, flags `0%` files) |
 | `ref` | `quality` | Git notes ref namespace (`refs/notes/<ref>`) |
 | `remote` | `origin` | Git remote name |
 | `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
@@ -195,13 +210,15 @@ To post or update a sticky coverage summary comment on Merge Requests, add a mas
 
 ### `record`
 
-Parse a Clover XML file and attach the JSON summary to a commit:
+Collect quality metrics and attach the sectioned JSON snapshot to a commit:
 
 ```bash
-bin/quality-notes record coverage.xml --push
+bin/quality-notes record --clover=coverage.xml --source=src --push
 ```
 
 Options:
+- `--clover=CLOVER` — Path to the Clover XML file generated by PHPUnit
+- `--source=SOURCE` — PHP source file or directory to analyze for complexity and type coverage (repeatable)
 - `-c, --commit=COMMIT` — Target commit ref to annotate (default: `HEAD`)
 - `-w, --workspace=WORKSPACE` — Root path to strip from relative file paths (default: current working directory)
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
@@ -212,13 +229,15 @@ Options:
 
 ### `compare`
 
-Compare a Clover XML file against the baseline note:
+Compare current quality metrics against the baseline note:
 
 ```bash
-bin/quality-notes compare coverage.xml --base=origin/main --max-drop=0
+bin/quality-notes compare --clover=coverage.xml --source=src --base=origin/main --max-drop=0
 ```
 
 Options:
+- `--clover=CLOVER` — Path to the current Clover XML file generated by PHPUnit
+- `--source=SOURCE` — PHP source file or directory to analyze for complexity and type coverage (repeatable)
 - `-b, --base=BASE` — Base branch or commit reference (default: `origin/main`)
 - `-s, --strategy=STRATEGY` — `merge-base` (default) or `direct`
 - `-w, --workspace=WORKSPACE` — Workspace root path (default: current working directory)
@@ -228,24 +247,32 @@ Options:
 - `-f, --format=FORMAT` — Output format: `console` (default), `markdown`, or `json`
 - `--fail-under=PERCENT` — Exit with code `1` if overall coverage is below this percentage
 - `--max-drop=PERCENT` — Exit with code `1` if coverage drops by more than this percentage vs baseline
+- `--max-cognitive-complexity=MAX` — Exit with code `1` if max cognitive complexity exceeds this threshold
+- `--max-complexity-increase=DELTA` — Exit with code `1` if max cognitive complexity increases by more than this amount vs baseline
+- `--min-type-coverage=PERCENT` — Exit with code `1` if overall type coverage is below this percentage
+- `--max-type-coverage-drop=PERCENT` — Exit with code `1` if type coverage drops by more than this percentage vs baseline
+- `--max-crap=MAX` — Exit with code `1` if max CRAP index exceeds this threshold
+- `--new-file-coverage-threshold=PERCENT` — Highlight newly added files with coverage below this percentage (default: `0`, flags `0%` files)
 
-Example Markdown output:
+Example multi-metric Markdown output:
 
 ```markdown
-### 🟢 Coverage: 85.00% (+5.00%)
+### 📊 Quality Summary
 
-Up from 80.00% vs `a1b2c3d` · 85/100 statements
+Compared against `a1b2c3d`
 
-| Class / File | Coverage | Change | Statements |
-| :--- | ---: | :--- | ---: |
-| `App\Validator\CouponValidator` | 100.00% | 🆕 New | 20/20 |
-| `App\Service\PaymentService` | 90.00% | 🟢 **+10.00%** | 45/50 |
-| ~~`App\Legacy\OldHelper`~~ | ~~100.00%~~ | 🗑️ Removed | ~~20/20~~ |
+| Metric | Baseline | Current | Change |
+| :--- | ---: | ---: | :--- |
+| Coverage | 80.00% | 85.00% (85/100) | 🟢 **+5.00%** |
+| Max CRAP | 18.00 | 12.00 | 🟢 **-6.00** |
+| Cognitive Complexity | max 14 · avg 2.40 | max 10 · avg 1.95 | 🟢 **max -4 · avg -0.45** |
+| Cyclomatic Complexity | max 12 · avg 2.20 | max 10 · avg 2.00 | 🟢 **max -2 · avg -0.20** |
+| Type Coverage | 88.00% | 92.50% (148/160) | 🟢 **+4.50%** |
 ```
 
 ### `history`
 
-Inspect recent commits or a double-/triple-dot Git commit range along with their coverage evolution (each commit with a note computes its delta against the nearest preceding quality note along its first-parent chain, walking up to 50 first-parent commits back outside the displayed commits):
+Inspect recent commits or a double-/triple-dot Git commit range along with their quality evolution (each commit computes per-section deltas against the nearest preceding note containing that section along its first-parent chain, walking up to 50 first-parent commits back outside the displayed commits):
 
 ```bash
 bin/quality-notes history --limit=10
@@ -273,11 +300,12 @@ git log --show-notes=quality -n 5
 
 ### `backfill`
 
-Populate missing quality notes on recent commits or a double-/triple-dot commit range by checking out each commit in a temporary `git worktree` (without touching your working directory):
+Populate missing quality notes on recent commits or a double-/triple-dot commit range by checking out each commit in a temporary `git worktree` (without touching your working directory). Pass `--source=src` without `--command` for fast AST-only historical backfilling without running PHPUnit:
 
 ```bash
 bin/quality-notes backfill --limit=10 --push
-bin/quality-notes backfill v0.1.0..v0.2.0 --push
+bin/quality-notes backfill --source=src --limit=50 --push
+bin/quality-notes backfill v0.1.0..v0.2.0 --command='XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=coverage.xml' --clover=coverage.xml --source=src --push
 ```
 
 Arguments:
@@ -286,9 +314,10 @@ Arguments:
 Options:
 - `-l, --limit=LIMIT` — Maximum number of commits to inspect (default: `10` for single refs, unlimited for double-/triple-dot commit ranges)
 - `-b, --branch=BRANCH` — Branch or commit reference to inspect (default: `HEAD`; cannot be combined with `<range>`)
-- `-c, --command=COMMAND` — Shell command to generate the Clover XML file in the worktree (default: `XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-clover=coverage.xml`)
-- `--clover-file=CLOVER-FILE` — Relative path to the Clover XML file generated inside the worktree (default: `coverage.xml`)
-- `-f, --force` — Recompute and overwrite commits that already have a quality note
+- `--source=SOURCE` — PHP source file or directory to analyze without running tests (repeatable)
+- `-c, --command=COMMAND` — Shell command to generate the Clover XML file in the worktree (defaults to PHPUnit when `--source` is not used)
+- `--clover=CLOVER` — Relative path to the Clover XML file generated inside the worktree (default: `coverage.xml`)
+- `-f, --force` — Recompute and overwrite commits that already have the requested quality sections
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch quality notes before backfilling (default: `--fetch`)

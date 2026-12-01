@@ -6,37 +6,37 @@ namespace Sebb\QualityNotes\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
 use Sebb\QualityNotes\Command\HistoryCommand;
+use Sebb\QualityNotes\Complexity\ComplexityDistribution;
+use Sebb\QualityNotes\Complexity\ComplexityProjectMetrics;
+use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Snapshot\QualitySnapshot;
+use Sebb\QualityNotes\Tests\Support\GitRepository;
+use Sebb\QualityNotes\Types\TypeBucket;
+use Sebb\QualityNotes\Types\TypeCoverageMetrics;
+use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
-use Symfony\Component\Process\Process;
 
 final class HistoryCommandTest extends TestCase
 {
-    private string $tempRepoDir;
+    private GitRepository $git;
 
     protected function setUp(): void
     {
-        $this->tempRepoDir = sys_get_temp_dir() . '/quality-notes-history-' . bin2hex(random_bytes(6));
-        mkdir($this->tempRepoDir, 0777, true);
-
-        $this->runGit(['init', '-b', 'main']);
-        $this->runGit(['config', 'user.name', 'Test User']);
-        $this->runGit(['config', 'user.email', 'test@example.com']);
+        $this->git = GitRepository::create('quality-notes-history');
     }
 
     protected function tearDown(): void
     {
-        if (is_dir($this->tempRepoDir)) {
-            (new Process(['rm', '-rf', $this->tempRepoDir]))->run();
-        }
+        $this->git->cleanup();
     }
 
     public function testDisplaysCoverageHistoryAndDeltas(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         // Commit 1: 80%
         $this->commitFile('step1.txt', 'First commit', $storage, new CoverageSummary(new ItemMetrics(100, 80)));
@@ -44,8 +44,9 @@ final class HistoryCommandTest extends TestCase
         $this->commitFile('step2.txt', 'Unchanged coverage commit', $storage, new CoverageSummary(new ItemMetrics(100, 80)));
         // Commit 3: 75% (negative delta)
         $this->commitFile('step3.txt', 'Dropped coverage commit', $storage, new CoverageSummary(new ItemMetrics(100, 75)));
-        // Commit 4: no note (N/A)
-        $this->commitFile('step4.txt', 'Docs commit without note', $storage, null);
+        // Commit 4: note without a coverage section (renders N/A and is skipped in delta walk-back)
+        $this->commitFile('step4.txt', 'Docs commit without coverage section', $storage, null);
+        $this->git->runGit(['notes', '--ref=quality', 'add', '-f', '-m', '{"version":1,"future_metric":{"score":99}}', 'HEAD']);
         // Commit 5: 85% (positive delta vs commit 3)
         $this->commitFile('step5.txt', 'Improved coverage commit', $storage, new CoverageSummary(new ItemMetrics(100, 85)));
 
@@ -62,7 +63,7 @@ final class HistoryCommandTest extends TestCase
         self::assertStringContainsString('Improved coverage commit', $display);
         self::assertStringContainsString('85.00%', $display);
         self::assertStringContainsString('+10.00%', $display);
-        self::assertStringContainsString('Docs commit without note', $display);
+        self::assertStringContainsString('Docs commit without coverage section', $display);
         self::assertStringContainsString('N/A', $display);
         self::assertStringContainsString('Dropped coverage commit', $display);
         self::assertStringContainsString('-5.00%', $display);
@@ -71,7 +72,7 @@ final class HistoryCommandTest extends TestCase
         self::assertStringContainsString('First commit', $display);
 
         $this->assertRowMatches($display, 'Improved coverage commit', '85.00%', '+10.00%');
-        $this->assertRowMatches($display, 'Docs commit without note', 'N/A', '-');
+        $this->assertRowMatches($display, 'Docs commit without coverage section', 'N/A', '-');
         $this->assertRowMatches($display, 'Dropped coverage commit', '75.00%', '-5.00%');
         $this->assertRowMatches($display, 'Unchanged coverage commit', '80.00%', '0.00%');
         $this->assertRowMatches($display, 'First commit', '80.00%', '-');
@@ -79,7 +80,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testFailsWhenBranchDoesNotExist(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
         $tester = new CommandTester(new HistoryCommand($storage));
 
         $exitCode = $tester->execute([
@@ -93,10 +94,10 @@ final class HistoryCommandTest extends TestCase
 
     public function testDisplaysCommitRangeWithBaselineDeltaAndNoDefaultLimit(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         $this->commitFile('c01.txt', 'Base commit 70', $storage, new CoverageSummary(new ItemMetrics(100, 70)));
-        $this->runGit(['tag', '-a', 'v0.1.0', '-m', 'Release v0.1.0']);
+        $this->git->runGit(['tag', '-a', 'v0.1.0', '-m', 'Release v0.1.0']);
 
         $this->commitFile('c02.txt', 'Range commit 02 no note', $storage, null);
         $this->commitFile('c03.txt', 'Range commit 03', $storage, new CoverageSummary(new ItemMetrics(100, 75)));
@@ -113,7 +114,7 @@ final class HistoryCommandTest extends TestCase
 
         // C12: 95% (+4.00% over C11's 91%)
         $this->commitFile('c12.txt', 'Range commit 12', $storage, new CoverageSummary(new ItemMetrics(100, 95)));
-        $this->runGit(['tag', '-a', 'v0.2.0', '-m', 'Release v0.2.0']);
+        $this->git->runGit(['tag', '-a', 'v0.2.0', '-m', 'Release v0.2.0']);
 
         $tester = new CommandTester(new HistoryCommand($storage));
 
@@ -146,10 +147,10 @@ final class HistoryCommandTest extends TestCase
         self::assertStringNotContainsString('Range commit 10', $limitedDisplay);
 
         // Multi-commit branch range main..feature distinguishes direct first-parent (97%) from merge-base (95%) and main tip (90%)
-        $this->runGit(['checkout', '-b', 'feature']);
+        $this->git->runGit(['checkout', '-b', 'feature']);
         $this->commitFile('feature1.txt', 'Feature commit 1', $storage, new CoverageSummary(new ItemMetrics(100, 97)));
         $this->commitFile('feature2.txt', 'Feature commit 2', $storage, new CoverageSummary(new ItemMetrics(100, 99)));
-        $this->runGit(['checkout', 'main']);
+        $this->git->runGit(['checkout', 'main']);
         $this->commitFile('main-advance.txt', 'Main branch advance', $storage, new CoverageSummary(new ItemMetrics(100, 90)));
 
         $branchRangeExit = $tester->execute([
@@ -179,15 +180,15 @@ final class HistoryCommandTest extends TestCase
 
     public function testComputesTrueAncestryDeltasForSymmetricDifference(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         $this->commitFile('base.txt', 'Base commit', $storage, new CoverageSummary(new ItemMetrics(100, 50)), '2026-01-01T00:00:00Z');
 
-        $this->runGit(['checkout', '-b', 'feature']);
+        $this->git->runGit(['checkout', '-b', 'feature']);
         $this->commitFile('f0.txt', 'Feature f0 skipped', $storage, null, '2026-01-02T00:00:00Z');
         $this->commitFile('f1.txt', 'Feature f1', $storage, new CoverageSummary(new ItemMetrics(100, 60)), '2026-01-03T00:00:00Z');
 
-        $this->runGit(['checkout', 'main']);
+        $this->git->runGit(['checkout', 'main']);
         $this->commitFile('m1.txt', 'Main m1', $storage, new CoverageSummary(new ItemMetrics(100, 70)), '2026-01-04T00:00:00Z');
         $this->commitFile('m2.txt', 'Main m2', $storage, new CoverageSummary(new ItemMetrics(100, 78)), '2026-01-05T00:00:00Z');
 
@@ -209,16 +210,19 @@ final class HistoryCommandTest extends TestCase
 
     public function testFollowsFirstParentAcrossMerges(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         $this->commitFile('base.txt', 'Base commit', $storage, new CoverageSummary(new ItemMetrics(100, 50)), '2026-01-01T00:00:00Z');
         $this->commitFile('c1.txt', 'Main c1', $storage, new CoverageSummary(new ItemMetrics(100, 55)), '2026-01-02T00:00:00Z');
 
-        $this->runGit(['checkout', '-b', 'side', 'HEAD~1']);
+        $this->git->runGit(['checkout', '-b', 'side', 'HEAD~1']);
         $this->commitFile('s1.txt', 'Side s1', $storage, new CoverageSummary(new ItemMetrics(100, 90)), '2026-01-03T00:00:00Z');
 
-        $this->runGit(['checkout', 'main']);
-        $this->runGit(['merge', '--no-ff', 'side', '-m', 'Merge side'], '2026-01-04T00:00:00Z');
+        $this->git->runGit(['checkout', 'main']);
+        $this->git->runGit(
+            ['merge', '--no-ff', 'side', '-m', 'Merge side'],
+            env: ['GIT_AUTHOR_DATE' => '2026-01-04T00:00:00Z', 'GIT_COMMITTER_DATE' => '2026-01-04T00:00:00Z'],
+        );
         $this->commitFile('x.txt', 'After merge X', $storage, new CoverageSummary(new ItemMetrics(100, 80)), '2026-01-05T00:00:00Z');
 
         $tester = new CommandTester(new HistoryCommand($storage));
@@ -249,19 +253,19 @@ final class HistoryCommandTest extends TestCase
 
     public function testWalkBackCutoffRendersDashBeyondFiftyCommits(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         $this->commitFile('root.txt', 'Root base', $storage, new CoverageSummary(new ItemMetrics(100, 50)));
 
         for ($i = 1; $i <= GitNotesStorage::DEFAULT_MAX_WALK_BACK; ++$i) {
-            $this->runGit(['commit', '--allow-empty', '-m', sprintf('Gap %02d', $i)]);
+            $this->git->runGit(['commit', '--allow-empty', '-m', sprintf('Gap %02d', $i)]);
         }
 
-        $this->runGit(['checkout', '-b', 'within-cutoff']);
+        $this->git->runGit(['checkout', '-b', 'within-cutoff']);
         $this->commitFile('within.txt', 'Within cutoff', $storage, new CoverageSummary(new ItemMetrics(100, 80)));
 
-        $this->runGit(['checkout', 'main']);
-        $this->runGit(['commit', '--allow-empty', '-m', 'Gap 51']);
+        $this->git->runGit(['checkout', 'main']);
+        $this->git->runGit(['commit', '--allow-empty', '-m', 'Gap 51']);
         $this->commitFile('beyond.txt', 'Beyond cutoff', $storage, new CoverageSummary(new ItemMetrics(100, 80)));
 
         $tester = new CommandTester(new HistoryCommand($storage));
@@ -285,7 +289,7 @@ final class HistoryCommandTest extends TestCase
 
     public function testHandlesEmptyCommitRangePositionalSingleRefAndInvalidArguments(): void
     {
-        $storage = new GitNotesStorage($this->tempRepoDir);
+        $storage = new GitNotesStorage($this->git->repoDir);
 
         for ($i = 1; $i <= 12; ++$i) {
             $this->commitFile(
@@ -333,6 +337,131 @@ final class HistoryCommandTest extends TestCase
         self::assertStringContainsString('Failed to read git log', $tester->getDisplay());
     }
 
+    public function testDisplaysMultiMetricColumnsAndIndependentSectionWalkBack(): void
+    {
+        $storage = new GitNotesStorage($this->git->repoDir);
+
+        $complexity = static fn (int $cogMax, float $cogAvg): ComplexitySummary => new ComplexitySummary(
+            new ComplexityProjectMetrics(
+                files: 1,
+                classes: 1,
+                methods: 2,
+                ncloc: 30,
+                cyclomatic: new ComplexityDistribution(total: 6, avg: 3.0, max: 4),
+                cognitive: new ComplexityDistribution(total: (int) round($cogAvg * 2), avg: $cogAvg, max: $cogMax, hotspots: 0),
+            ),
+        );
+        $types = static fn (int $typed, int $total): TypeCoverageSummary => new TypeCoverageSummary(
+            new TypeCoverageMetrics(
+                typed: $typed,
+                total: $total,
+                params: new TypeBucket($typed, $total),
+                returns: new TypeBucket(0, 0),
+                properties: new TypeBucket(0, 0),
+                constants: new TypeBucket(0, 0),
+            ),
+        );
+
+        // Commit 1: all sections (coverage 80%, cog max 8, types 80%)
+        $this->commitSnapshot('m1.txt', 'Commit 1 full', $storage, new QualitySnapshot(
+            coverage: new CoverageSummary(new ItemMetrics(100, 80)),
+            complexity: $complexity(8, 3.0),
+            types: $types(8, 10),
+        ));
+
+        // Commit 2: AST-only backfill with same cog max 8 -> 0, types 85% -> +5.00%
+        $this->commitSnapshot('m1b.txt', 'Commit 1b same cog', $storage, new QualitySnapshot(
+            complexity: $complexity(8, 3.0),
+            types: $types(17, 20),
+        ));
+
+        // Commit 3: AST-only backfill (no coverage; cog max 6 -> -2, types 90% -> +5%)
+        $this->commitSnapshot('m2.txt', 'Commit 2 ast only', $storage, new QualitySnapshot(
+            complexity: $complexity(6, 2.5),
+            types: $types(9, 10),
+        ));
+
+        // Commit 4: coverage-only (85% -> walks back over AST-only commits to Commit 1 for +5.00%; cog/types N/A)
+        $this->commitSnapshot('m3.txt', 'Commit 3 coverage only', $storage, new QualitySnapshot(
+            coverage: new CoverageSummary(new ItemMetrics(100, 85)),
+        ));
+
+        $tester = new CommandTester(new HistoryCommand($storage));
+        $exitCode = $tester->execute([
+            '--limit' => '10',
+            '--no-fetch' => true,
+        ]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        $display = $tester->getDisplay();
+        self::assertStringContainsString('Cov Δ', $display);
+        self::assertStringContainsString('Cognitive (Max/Avg)', $display);
+        self::assertStringContainsString('Cog Δ', $display);
+        self::assertStringContainsString('Types Δ', $display);
+
+        $this->assertMultiRowMatches($display, 'Commit 3 coverage only', '85.00%', '+5.00%', 'N/A', '-', 'N/A', '-');
+        $this->assertMultiRowMatches($display, 'Commit 2 ast only', 'N/A', '-', '6 / 2.50', '-2', '90.00%', '+5.00%');
+        $this->assertMultiRowMatches($display, 'Commit 1b same cog', 'N/A', '-', '8 / 3.00', '0', '85.00%', '+5.00%');
+        $this->assertMultiRowMatches($display, 'Commit 1 full', '80.00%', '-', '8 / 3.00', '-', '80.00%', '-');
+    }
+
+    public function testDisplaysDefaultCoverageColumnsWhenNoCommitsHaveNotes(): void
+    {
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $this->commitFile('plain.txt', 'Commit without note', $storage, null);
+
+        $tester = new CommandTester(new HistoryCommand($storage));
+        $exitCode = $tester->execute(['--no-fetch' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        $display = $tester->getDisplay();
+        self::assertStringContainsString('Coverage', $display);
+        $this->assertRowMatches($display, 'Commit without note', 'N/A', '-');
+    }
+
+    private function assertMultiRowMatches(
+        string $display,
+        string $subject,
+        string $cov,
+        string $covDelta,
+        string $cog,
+        string $cogDelta,
+        string $types,
+        string $typesDelta,
+    ): void {
+        foreach (explode("\n", $display) as $line) {
+            if (!str_starts_with($line, '|')) {
+                continue;
+            }
+
+            $cells = array_map('trim', explode('|', $line));
+            if (($cells[10] ?? '') === $subject) {
+                self::assertSame($cov, $cells[3] ?? null);
+                self::assertSame($covDelta, $cells[4] ?? null);
+                self::assertSame($cog, $cells[6] ?? null);
+                self::assertSame($cogDelta, $cells[7] ?? null);
+                self::assertSame($types, $cells[8] ?? null);
+                self::assertSame($typesDelta, $cells[9] ?? null);
+
+                return;
+            }
+        }
+
+        self::fail(sprintf('Could not find multi-metric row for "%s" in:%s%s', $subject, PHP_EOL, $display));
+    }
+
+    private function commitSnapshot(
+        string $filename,
+        string $message,
+        GitNotesStorage $storage,
+        QualitySnapshot $snapshot,
+    ): void {
+        file_put_contents($this->git->repoDir . '/' . $filename, $message . "\n");
+        $this->git->runGit(['add', $filename]);
+        $this->git->runGit(['commit', '-m', $message]);
+        $storage->recordNote($snapshot);
+    }
+
     private function assertRowMatches(string $display, string $subject, string $expectedCoverage, string $expectedDelta): void
     {
         foreach (explode("\n", $display) as $line) {
@@ -359,22 +488,13 @@ final class HistoryCommandTest extends TestCase
         ?CoverageSummary $summary,
         ?string $date = null,
     ): void {
-        file_put_contents($this->tempRepoDir . '/' . $filename, $message . "\n");
-        $this->runGit(['add', $filename]);
-        $this->runGit(['commit', '-m', $message], $date);
+        file_put_contents($this->git->repoDir . '/' . $filename, $message . "\n");
+        $this->git->runGit(['add', $filename]);
+        $env = $date !== null ? ['GIT_AUTHOR_DATE' => $date, 'GIT_COMMITTER_DATE' => $date] : null;
+        $this->git->runGit(['commit', '-m', $message], env: $env);
 
         if ($summary !== null) {
-            $storage->recordNote($summary);
+            $storage->recordNote(new QualitySnapshot(coverage: $summary));
         }
-    }
-
-    /**
-     * @param list<string> $args
-     */
-    private function runGit(array $args, ?string $date = null): void
-    {
-        $env = $date !== null ? ['GIT_AUTHOR_DATE' => $date, 'GIT_COMMITTER_DATE' => $date] : null;
-        $process = new Process(['git', ...$args], $this->tempRepoDir, $env);
-        $process->mustRun();
     }
 }

@@ -25,6 +25,53 @@ final readonly class CloverParser
 
     public function parseXml(string $xmlContent, ?string $workspaceRoot = null): CoverageSummary
     {
+        $xml = $this->loadXml($xmlContent);
+
+        $projectMetricsNode = $xml->project->metrics;
+        $projectStatements = (int) $projectMetricsNode['statements'];
+        $projectCovered = (int) $projectMetricsNode['coveredstatements'];
+
+        $normalizedRoot = $workspaceRoot !== null && $workspaceRoot !== ''
+            ? rtrim(str_replace('\\', '/', $workspaceRoot), '/') . '/'
+            : null;
+
+        $items = [];
+        $projectMaxCrap = null;
+        $projectCrapHotspots = null;
+        $fileNodes = $xml->xpath('//file') ?: [];
+
+        foreach ($fileNodes as $fileNode) {
+            $metrics = $this->extractFileItem($fileNode);
+            if ($metrics === null) {
+                continue;
+            }
+
+            if ($metrics->maxCrap !== null) {
+                $projectMaxCrap = max($projectMaxCrap ?? $metrics->maxCrap, $metrics->maxCrap);
+                $projectCrapHotspots = ($projectCrapHotspots ?? 0) + ($metrics->crapHotspots ?? 0);
+            }
+
+            $key = $this->resolveItemKey($fileNode, $normalizedRoot);
+            $items[$key] = isset($items[$key])
+                ? $items[$key]->add($metrics)
+                : $metrics;
+        }
+
+        ksort($items);
+
+        return new CoverageSummary(
+            project: new ItemMetrics(
+                statements: $projectStatements,
+                covered: $projectCovered,
+                maxCrap: $projectMaxCrap,
+                crapHotspots: $projectCrapHotspots,
+            ),
+            items: $items,
+        );
+    }
+
+    private function loadXml(string $xmlContent): SimpleXMLElement
+    {
         $previousUseErrors = libxml_use_internal_errors(true);
         try {
             $xml = simplexml_load_string($xmlContent);
@@ -40,54 +87,58 @@ final readonly class CloverParser
             throw new InvalidArgumentException('Clover XML is missing <project><metrics> element.');
         }
 
-        $projectMetricsNode = $xml->project->metrics;
-        $project = new ItemMetrics(
-            statements: (int) $projectMetricsNode['statements'],
-            covered: (int) $projectMetricsNode['coveredstatements'],
+        return $xml;
+    }
+
+    private function extractFileItem(SimpleXMLElement $fileNode): ?ItemMetrics
+    {
+        if (!isset($fileNode->metrics)) {
+            return null;
+        }
+
+        $statements = (int) $fileNode->metrics['statements'];
+        if ($statements === 0) {
+            return null;
+        }
+
+        [$maxCrap, $hotspots] = $this->extractCrapMetrics($fileNode);
+
+        return new ItemMetrics(
+            statements: $statements,
+            covered: (int) $fileNode->metrics['coveredstatements'],
+            maxCrap: $maxCrap,
+            crapHotspots: $hotspots,
         );
+    }
 
-        $normalizedRoot = $workspaceRoot !== null && $workspaceRoot !== ''
-            ? rtrim(str_replace('\\', '/', $workspaceRoot), '/') . '/'
-            : null;
+    /**
+     * @return array{?float, ?int}
+     */
+    private function extractCrapMetrics(SimpleXMLElement $fileNode): array
+    {
+        $maxCrap = null;
+        $hotspots = 0;
+        $hasCrap = false;
 
-        $items = [];
-        $fileNodes = $xml->xpath('//file') ?: [];
-
-        foreach ($fileNodes as $fileNode) {
-            if (!isset($fileNode->metrics)) {
+        foreach ($fileNode->line as $lineNode) {
+            if ((string) $lineNode['type'] !== 'method') {
                 continue;
             }
 
-            $fm = $fileNode->metrics;
-            $statements = (int) $fm['statements'];
-            $covered = (int) $fm['coveredstatements'];
-
-            if ($statements === 0) {
+            $rawCrap = trim((string) $lineNode['crap']);
+            if ($rawCrap === '' || !is_numeric($rawCrap)) {
                 continue;
             }
 
-            $key = $this->resolveItemKey($fileNode, $normalizedRoot);
-
-            if (isset($items[$key])) {
-                $existing = $items[$key];
-                $items[$key] = new ItemMetrics(
-                    statements: $existing->statements + $statements,
-                    covered: $existing->covered + $covered,
-                );
-            } else {
-                $items[$key] = new ItemMetrics(
-                    statements: $statements,
-                    covered: $covered,
-                );
+            $hasCrap = true;
+            $crap = round((float) $rawCrap, 2);
+            $maxCrap = $maxCrap === null ? $crap : max($maxCrap, $crap);
+            if ($crap > ItemMetrics::CRAP_HOTSPOT_THRESHOLD) {
+                ++$hotspots;
             }
         }
 
-        ksort($items);
-
-        return new CoverageSummary(
-            project: $project,
-            items: $items,
-        );
+        return $hasCrap ? [$maxCrap, $hotspots] : [null, null];
     }
 
     private function resolveItemKey(SimpleXMLElement $fileNode, ?string $normalizedRoot): string
@@ -100,8 +151,17 @@ final readonly class CloverParser
         }
 
         $filePath = str_replace('\\', '/', (string) $fileNode['name']);
-        if ($normalizedRoot !== null && str_starts_with($filePath, $normalizedRoot)) {
-            return substr($filePath, strlen($normalizedRoot));
+        if ($normalizedRoot !== null) {
+            $realRoot = realpath(rtrim($normalizedRoot, '/'));
+            $realPrefix = $realRoot !== false ? rtrim(str_replace('\\', '/', $realRoot), '/') . '/' : null;
+
+            if (str_starts_with($filePath, $normalizedRoot)) {
+                return substr($filePath, strlen($normalizedRoot));
+            }
+
+            if ($realPrefix !== null && str_starts_with($filePath, $realPrefix)) {
+                return substr($filePath, strlen($realPrefix));
+            }
         }
 
         return $filePath;

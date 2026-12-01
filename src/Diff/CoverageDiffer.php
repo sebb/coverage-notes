@@ -56,14 +56,7 @@ final readonly class CoverageDiffer
                 continue;
             }
 
-            if (
-                $baseItem !== null
-                && (
-                    $baseItem->percentage !== $currItem->percentage
-                    || $baseItem->statements !== $currItem->statements
-                    || $baseItem->covered !== $currItem->covered
-                )
-            ) {
+            if ($baseItem !== null && !$baseItem->equals($currItem)) {
                 $changedItems[$key] = new ItemDiff(
                     name: $key,
                     type: ItemChangeType::Modified,
