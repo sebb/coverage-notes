@@ -108,6 +108,24 @@ final class CommentPublisherTest extends TestCase
             'https://gitlab.example.com/api/v4/projects/42/merge_requests/7/notes/55',
             'Report truncated due to GitLab comment size limits. See the [full CI job](https://gitlab.example.com/job/1).',
         );
+
+        $noRunUrlCalls = $this->newCallLog();
+        $noRunUrlHttp = $this->createFakeHttpClient([
+            new HttpResponse(200, [], '{"id":99}'),
+            new HttpResponse(200, ['x-next-page' => ['']], '[]'),
+            new HttpResponse(201, [], '{"id":56}'),
+        ], $noRunUrlCalls);
+        self::assertSame(
+            CommentAction::Created,
+            (new GitLabCommentPublisher($noRunUrlHttp))->publish($this->gitLabContext(runUrl: null), $largeReport),
+        );
+        $this->assertCall(
+            $noRunUrlCalls,
+            2,
+            'POST',
+            'https://gitlab.example.com/api/v4/projects/42/merge_requests/7/notes',
+            '_Report truncated due to GitLab comment size limits._',
+        );
     }
 
     public function testGitLabPublisherValidatesMissingContextAndToken(): void
@@ -233,6 +251,24 @@ final class CommentPublisherTest extends TestCase
             'https://api.github.com/repos/sebb/quality-notes/issues/comments/888',
             'Report truncated due to GitHub comment size limits. See the [full Job Summary](https://github.com/sebb/quality-notes/actions/runs/10).',
         );
+
+        $noRunUrlCalls = $this->newCallLog();
+        $noRunUrlHttp = $this->createFakeHttpClient([
+            new HttpResponse(200, [], '{"login":"github-actions[bot]"}'),
+            new HttpResponse(200, [], '[]'),
+            new HttpResponse(201, [], '{"id":889}'),
+        ], $noRunUrlCalls);
+        self::assertSame(
+            CommentAction::Created,
+            (new GitHubCommentPublisher($noRunUrlHttp))->publish($this->gitHubContext(runUrl: null), $largeReport),
+        );
+        $this->assertCall(
+            $noRunUrlCalls,
+            2,
+            'POST',
+            'https://api.github.com/repos/sebb/quality-notes/issues/5/comments',
+            '_Report truncated due to GitHub comment size limits._',
+        );
     }
 
     public function testGitHubPublisherCreatesCommentAndValidatesErrors(): void
@@ -307,7 +343,7 @@ final class CommentPublisherTest extends TestCase
         (new GitHubCommentPublisher($httpPostFail))->publish($this->gitHubContext(), 'body');
     }
 
-    private function gitLabContext(): CiContext
+    private function gitLabContext(?string $runUrl = 'https://gitlab.example.com/job/1'): CiContext
     {
         return new CiContext(
             provider: CiProvider::GitLab,
@@ -317,11 +353,11 @@ final class CommentPublisherTest extends TestCase
             apiBaseUrl: 'https://gitlab.example.com/api/v4',
             repositoryId: '42',
             commentToken: 'glpat-secret',
-            runUrl: 'https://gitlab.example.com/job/1',
+            runUrl: $runUrl,
         );
     }
 
-    private function gitHubContext(): CiContext
+    private function gitHubContext(?string $runUrl = 'https://github.com/sebb/quality-notes/actions/runs/10'): CiContext
     {
         return new CiContext(
             provider: CiProvider::GitHub,
@@ -331,7 +367,7 @@ final class CommentPublisherTest extends TestCase
             apiBaseUrl: 'https://api.github.com',
             repositoryId: 'sebb/quality-notes',
             commentToken: 'ghp-secret',
-            runUrl: 'https://github.com/sebb/quality-notes/actions/runs/10',
+            runUrl: $runUrl,
         );
     }
 

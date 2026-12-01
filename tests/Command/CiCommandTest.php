@@ -32,6 +32,35 @@ final class CiCommandTest extends TestCase
     protected function setUp(): void
     {
         $this->git = GitRepository::create('quality-notes-ci-command', withRemote: true);
+        $this->setEnv([
+            'GITLAB_CI' => null,
+            'CI_DEFAULT_BRANCH' => null,
+            'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => null,
+            'CI_MERGE_REQUEST_IID' => null,
+            'CI_COMMIT_BRANCH' => null,
+            'CI_API_V4_URL' => null,
+            'CI_PROJECT_ID' => null,
+            'CI_PROJECT_URL' => null,
+            'CI_SERVER_HOST' => null,
+            'CI_PROJECT_PATH' => null,
+            'CI_JOB_URL' => null,
+            'CI_JOB_TOKEN' => null,
+            'GITLAB_TOKEN' => null,
+            'GITHUB_ACTIONS' => null,
+            'GITHUB_BASE_REF' => null,
+            'GITHUB_EVENT_NAME' => null,
+            'GITHUB_REF_NAME' => null,
+            'GITHUB_EVENT_PATH' => null,
+            'GITHUB_PR_NUMBER' => null,
+            'GITHUB_REF' => null,
+            'GITHUB_REPOSITORY' => null,
+            'GITHUB_API_URL' => null,
+            'GITHUB_SERVER_URL' => null,
+            'GITHUB_RUN_ID' => null,
+            'GITHUB_STEP_SUMMARY' => null,
+            'GH_TOKEN' => null,
+            'GITHUB_TOKEN' => null,
+        ]);
     }
 
     protected function tearDown(): void

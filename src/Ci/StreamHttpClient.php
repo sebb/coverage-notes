@@ -80,18 +80,11 @@ final readonly class StreamHttpClient implements HttpClientInterface
      */
     private function parseResponseHeaders(mixed $wrapperData): array
     {
-        if (!is_array($wrapperData)) {
-            return [0, []];
-        }
-
         $statusCode = 0;
         $headers = [];
+        $lines = is_array($wrapperData) ? array_filter($wrapperData, 'is_string') : [];
 
-        foreach ($wrapperData as $line) {
-            if (!is_string($line)) {
-                continue;
-            }
-
+        foreach ($lines as $line) {
             if (preg_match('#^HTTP/\S+\s+(\d{3})#i', $line, $matches) === 1) {
                 $statusCode = (int) $matches[1];
                 $headers = [];
