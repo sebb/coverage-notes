@@ -293,6 +293,28 @@ final class GitLabCodeQualityFormatterTest extends TestCase
         }
     }
 
+    public function testSkipsImprovedCoverageAndHighCoverageNewFiles(): void
+    {
+        $metadata = new SourceMetadata(
+            itemLocations: [
+                'App\Improved' => new ItemLocation('src/Improved.php', 5),
+                'App\WellTestedNew' => new ItemLocation('src/WellTestedNew.php', 5),
+            ],
+        );
+
+        $coverageDiff = new CoverageDiff(
+            current: new CoverageSummary(new ItemMetrics(20, 18)),
+            changedItems: [
+                'App\Improved' => new ItemDiff('App\Improved', ItemChangeType::Modified, new ItemMetrics(10, 5), new ItemMetrics(10, 9)),
+                'App\WellTestedNew' => new ItemDiff('App\WellTestedNew', ItemChangeType::Added, null, new ItemMetrics(10, 9)),
+            ],
+        );
+
+        $diff = new QualityDiff(coverage: $coverageDiff, metadata: $metadata);
+
+        self::assertSame("[]\n", (new GitLabCodeQualityFormatter())->format($diff, newFileCoverageThreshold: 80.0));
+    }
+
     /**
      * @return list<array{description: string, check_name: string, fingerprint: string, severity: string, location: array{path: string, lines: array{begin: int}}}>
      */
