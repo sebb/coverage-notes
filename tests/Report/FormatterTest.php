@@ -479,6 +479,7 @@ final class FormatterTest extends TestCase
         $consoleText = $consoleOutput->fetch();
         self::assertStringContainsString('App\RemovedComplexity', $consoleText);
         self::assertStringContainsString('was 4/5', $consoleText);
+        self::assertStringContainsString('tot +4', $consoleText);
         self::assertStringContainsString('App\ZeroDelta', $consoleText);
         self::assertStringContainsString('UNCHANGED', $consoleText);
         self::assertStringContainsString('App\TypeRemoved', $consoleText);
@@ -608,6 +609,86 @@ final class FormatterTest extends TestCase
         $customConsoleText = $customConsole->fetch();
         self::assertMatchesRegularExpression('/NEW \(LOW\).*App\\\\Service\\\\LowNewService/s', $customConsoleText);
         self::assertMatchesRegularExpression('/\|\s*NEW\s*\|\s*App\\\\Service\\\\MetThresholdService/', $customConsoleText);
+
+        $expectedConsoleOrder = [
+            'App\Service\DropService',
+            'App\Service\ZeroNewService',
+            'App\Service\LowNewService',
+            'App\Service\EmptyNewService',
+            'App\Service\HighNewService',
+            'App\Service\MetThresholdService',
+            'App\Service\GainService',
+            'App\Service\FlatService',
+            'App\Service\RemovedService',
+        ];
+        $previousConsolePos = -1;
+        foreach ($expectedConsoleOrder as $itemName) {
+            $pos = strpos($customConsoleText, $itemName);
+            self::assertNotFalse($pos, sprintf('Expected item not found in console output: %s', $itemName));
+            self::assertGreaterThan($previousConsolePos, $pos);
+            $previousConsolePos = $pos;
+        }
+    }
+
+    public function testConsoleFormatterReportsFlatMaxComplexityChangesAndCyclomaticItemDelta(): void
+    {
+        $baseline = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 4,
+                ncloc: 80,
+                cyclomatic: new ComplexityDistribution(total: 12, avg: 3.0, max: 8),
+                cognitive: new ComplexityDistribution(total: 40, avg: 10.0, max: 10, hotspots: 0),
+            ),
+            items: [
+                'App\CycOnlyWorse' => new ComplexityItemMetrics(2, 30, new ComplexityDistribution(4, 2.0, 3), new ComplexityDistribution(4, 2.0, 2, 0)),
+            ],
+        );
+
+        $worseAvg = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 4,
+                ncloc: 90,
+                cyclomatic: new ComplexityDistribution(total: 14, avg: 3.5, max: 8),
+                cognitive: new ComplexityDistribution(total: 60, avg: 15.0, max: 10, hotspots: 1),
+            ),
+            items: [
+                'App\CycOnlyWorse' => new ComplexityItemMetrics(2, 30, new ComplexityDistribution(6, 3.0, 5), new ComplexityDistribution(4, 2.0, 2, 0)),
+            ],
+        );
+
+        $worseDiff = new QualityDiff(complexity: (new ComplexityDiffer())->diff($worseAvg, $baseline, 'abcdef123456'));
+        $worseOut = new BufferedOutput();
+        (new ConsoleFormatter())->render($worseDiff, $worseOut);
+        $worseText = $worseOut->fetch();
+
+        self::assertStringNotContainsString('unchanged', $worseText);
+        self::assertStringContainsString('Cognitive Complexity: max 10 (avg +5.00, hotspots +1 vs abcdef1 | avg 15.00, 1 hotspots)', $worseText);
+        self::assertStringContainsString('Cyclomatic Complexity: max 8 (avg +0.50 | avg 3.50, 4 methods)', $worseText);
+        self::assertStringContainsString('cyc +2', $worseText);
+
+        $betterAvg = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 4,
+                ncloc: 75,
+                cyclomatic: new ComplexityDistribution(total: 10, avg: 2.5, max: 8),
+                cognitive: new ComplexityDistribution(total: 38, avg: 9.5, max: 10, hotspots: 0),
+            ),
+        );
+
+        $betterDiff = new QualityDiff(complexity: (new ComplexityDiffer())->diff($betterAvg, $baseline, 'abcdef123456'));
+        $betterOut = new BufferedOutput();
+        (new ConsoleFormatter())->render($betterDiff, $betterOut);
+        $betterText = $betterOut->fetch();
+
+        self::assertStringNotContainsString('unchanged', $betterText);
+        self::assertStringContainsString('Cognitive Complexity: max 10 (avg -0.50 vs abcdef1 | avg 9.50, 0 hotspots)', $betterText);
+        self::assertStringContainsString('Cyclomatic Complexity: max 8 (avg -0.50 | avg 2.50, 4 methods)', $betterText);
     }
 
     public function testFormattersPreserveDivergingPerSectionBaselinesAndWalkBackCounts(): void

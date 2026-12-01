@@ -100,7 +100,14 @@ final readonly class ConsoleFormatter
         $table = new Table($output);
         $table->setHeaders(['Status', 'Class / File', 'Baseline', 'Current', 'Delta', 'Statements']);
 
-        foreach ($changedItems as $itemDiff) {
+        $sortedItems = array_values($changedItems);
+        usort(
+            $sortedItems,
+            static fn (ItemDiff $a, ItemDiff $b): int => $a->reportSortKey($newFileCoverageThreshold)
+                <=> $b->reportSortKey($newFileCoverageThreshold),
+        );
+
+        foreach ($sortedItems as $itemDiff) {
             $isLowCoverageNew = $itemDiff->isNewWithLowCoverage($newFileCoverageThreshold);
             $stmtsStr = $this->formatCountRatio(
                 $itemDiff->type,
@@ -141,45 +148,8 @@ final readonly class ConsoleFormatter
             return;
         }
 
-        $cognitiveMaxDelta = $diff->cognitiveMaxDelta ?? 0;
-        if ($cognitiveMaxDelta === 0) {
-            $output->writeln(sprintf(
-                '<info>Cognitive Complexity:</info> max <options=bold>%d</> (<fg=gray>unchanged</> vs %s | avg %.2f, %d hotspots)',
-                $project->cognitive->max,
-                $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
-                $project->cognitive->avg,
-                $project->cognitive->hotspots ?? 0,
-            ));
-        } else {
-            $output->writeln(sprintf(
-                '<info>Cognitive Complexity:</info> max %d ➔ <options=bold>%d</> (%s vs %s | avg %.2f, %d hotspots)',
-                $diff->baseline->project->cognitive->max,
-                $project->cognitive->max,
-                $this->formatColoredIntDelta($cognitiveMaxDelta, lowerIsBetter: true),
-                $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
-                $project->cognitive->avg,
-                $project->cognitive->hotspots ?? 0,
-            ));
-        }
-
-        $cyclomaticMaxDelta = $diff->cyclomaticMaxDelta ?? 0;
-        if ($cyclomaticMaxDelta === 0) {
-            $output->writeln(sprintf(
-                '<info>Cyclomatic Complexity:</info> max <options=bold>%d</> (<fg=gray>unchanged</> | avg %.2f, %d methods)',
-                $project->cyclomatic->max,
-                $project->cyclomatic->avg,
-                $project->methods,
-            ));
-        } else {
-            $output->writeln(sprintf(
-                '<info>Cyclomatic Complexity:</info> max %d ➔ <options=bold>%d</> (%s | avg %.2f, %d methods)',
-                $diff->baseline->project->cyclomatic->max,
-                $project->cyclomatic->max,
-                $this->formatColoredIntDelta($cyclomaticMaxDelta, lowerIsBetter: true),
-                $project->cyclomatic->avg,
-                $project->methods,
-            ));
-        }
+        $this->renderCognitiveSummary($diff, $output);
+        $this->renderCyclomaticSummary($diff, $output);
 
         if ($diff->changedItems === []) {
             $output->writeln('No item-level complexity changes.');
@@ -190,6 +160,74 @@ final readonly class ConsoleFormatter
         $this->renderComplexityTable($diff->changedItems, $output);
     }
 
+    private function renderCognitiveSummary(ComplexityDiff $diff, OutputInterface $output): void
+    {
+        $project = $diff->current->project;
+        $maxDelta = $diff->cognitiveMaxDelta ?? 0;
+        $avgDelta = $diff->cognitiveAvgDelta ?? 0.0;
+        $hotspotsDelta = $diff->cognitiveHotspotsDelta ?? 0;
+        $baselineRef = $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget);
+
+        if ($maxDelta !== 0) {
+            $output->writeln(sprintf(
+                '<info>Cognitive Complexity:</info> max %d ➔ <options=bold>%d</> (%s vs %s | avg %.2f, %d hotspots)',
+                $diff->baseline?->project->cognitive->max ?? 0,
+                $project->cognitive->max,
+                $this->formatColoredIntDelta($maxDelta, lowerIsBetter: true),
+                $baselineRef,
+                $project->cognitive->avg,
+                $project->cognitive->hotspots ?? 0,
+            ));
+
+            return;
+        }
+
+        $deltaText = ($avgDelta === 0.0 && $hotspotsDelta === 0)
+            ? '<fg=gray>unchanged</>'
+            : $this->formatFlatMaxComplexityDelta($avgDelta, $hotspotsDelta);
+
+        $output->writeln(sprintf(
+            '<info>Cognitive Complexity:</info> max <options=bold>%d</> (%s vs %s | avg %.2f, %d hotspots)',
+            $project->cognitive->max,
+            $deltaText,
+            $baselineRef,
+            $project->cognitive->avg,
+            $project->cognitive->hotspots ?? 0,
+        ));
+    }
+
+    private function renderCyclomaticSummary(ComplexityDiff $diff, OutputInterface $output): void
+    {
+        $project = $diff->current->project;
+        $maxDelta = $diff->cyclomaticMaxDelta ?? 0;
+        $avgDelta = $diff->cyclomaticAvgDelta ?? 0.0;
+
+        if ($maxDelta !== 0) {
+            $output->writeln(sprintf(
+                '<info>Cyclomatic Complexity:</info> max %d ➔ <options=bold>%d</> (%s | avg %.2f, %d methods)',
+                $diff->baseline?->project->cyclomatic->max ?? 0,
+                $project->cyclomatic->max,
+                $this->formatColoredIntDelta($maxDelta, lowerIsBetter: true),
+                $project->cyclomatic->avg,
+                $project->methods,
+            ));
+
+            return;
+        }
+
+        $deltaText = $avgDelta === 0.0
+            ? '<fg=gray>unchanged</>'
+            : $this->formatFlatMaxComplexityDelta($avgDelta);
+
+        $output->writeln(sprintf(
+            '<info>Cyclomatic Complexity:</info> max <options=bold>%d</> (%s | avg %.2f, %d methods)',
+            $project->cyclomatic->max,
+            $deltaText,
+            $project->cyclomatic->avg,
+            $project->methods,
+        ));
+    }
+
     /**
      * @param array<string, ComplexityItemDiff> $changedItems
      */
@@ -197,7 +235,7 @@ final readonly class ConsoleFormatter
     {
         $output->writeln('');
         $table = new Table($output);
-        $table->setHeaders(['Status', 'Class / File', 'Cognitive (Max/Tot)', 'Cyclomatic (Max/Tot)', 'Max Δ']);
+        $table->setHeaders(['Status', 'Class / File', 'Cognitive (Max/Tot)', 'Cyclomatic (Max/Tot)', 'Delta']);
 
         foreach ($changedItems as $itemDiff) {
             $table->addRow($this->buildComplexityRow($itemDiff));
@@ -262,9 +300,12 @@ final readonly class ConsoleFormatter
         return match ($itemDiff->type) {
             ItemChangeType::Added => '<fg=green>new</>',
             ItemChangeType::Removed => '<fg=yellow>removed</>',
-            ItemChangeType::Modified => $isUnchanged
-                ? '<fg=gray>unchanged</>'
-                : $this->formatColoredIntDelta($itemDiff->cognitiveMaxDelta, lowerIsBetter: true),
+            ItemChangeType::Modified => match (true) {
+                $isUnchanged => '<fg=gray>unchanged</>',
+                $itemDiff->cognitiveMaxDelta !== 0 => $this->formatColoredIntDelta($itemDiff->cognitiveMaxDelta, lowerIsBetter: true),
+                $itemDiff->cognitiveTotalDelta !== 0 => 'tot ' . $this->formatColoredIntDelta($itemDiff->cognitiveTotalDelta, lowerIsBetter: true),
+                default => 'cyc ' . $this->formatColoredIntDelta($itemDiff->cyclomaticMaxDelta, lowerIsBetter: true),
+            },
         };
     }
 
@@ -426,12 +467,30 @@ final readonly class ConsoleFormatter
         return '<fg=gray>unchanged</>';
     }
 
-    private function formatColoredIntDelta(int $delta, bool $lowerIsBetter = false): string
+    private function formatFlatMaxComplexityDelta(float $avgDelta, int $hotspotsDelta = 0): string
     {
-        if ($delta === 0) {
-            return '<fg=gray>0</>';
+        $parts = [];
+        if ($avgDelta !== 0.0) {
+            $parts[] = 'avg ' . $this->formatColoredFloatDelta($avgDelta, lowerIsBetter: true);
+        }
+        if ($hotspotsDelta !== 0) {
+            $parts[] = 'hotspots ' . $this->formatColoredIntDelta($hotspotsDelta, lowerIsBetter: true);
         }
 
+        return implode(', ', $parts);
+    }
+
+    private function formatColoredFloatDelta(float $delta, bool $lowerIsBetter = false): string
+    {
+        $isGood = $lowerIsBetter ? $delta < 0.0 : $delta > 0.0;
+        $color = $isGood ? 'green' : 'red';
+        $sign = $delta > 0.0 ? '+' : '';
+
+        return sprintf('<fg=%s>%s%.2f</>', $color, $sign, $delta);
+    }
+
+    private function formatColoredIntDelta(int $delta, bool $lowerIsBetter = false): string
+    {
         $isGood = $lowerIsBetter ? $delta < 0 : $delta > 0;
         $color = $isGood ? 'green' : 'red';
         $sign = $delta > 0 ? '+' : '';

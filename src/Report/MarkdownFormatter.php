@@ -419,29 +419,11 @@ final readonly class MarkdownFormatter
 
         usort(
             $sorted,
-            fn (ItemDiff $a, ItemDiff $b): int => $this->coverageItemSortKey($a, $newFileCoverageThreshold)
-                <=> $this->coverageItemSortKey($b, $newFileCoverageThreshold),
+            static fn (ItemDiff $a, ItemDiff $b): int => $a->reportSortKey($newFileCoverageThreshold)
+                <=> $b->reportSortKey($newFileCoverageThreshold),
         );
 
         return $sorted;
-    }
-
-    /**
-     * @return array{int, float, string}
-     */
-    private function coverageItemSortKey(ItemDiff $item, float $newFileCoverageThreshold = 0.0): array
-    {
-        return match ($item->type) {
-            ItemChangeType::Added => $item->isNewWithLowCoverage($newFileCoverageThreshold)
-                ? [1, $item->current->percentage ?? 0.0, $item->name]
-                : [2, 0.0, $item->name],
-            ItemChangeType::Removed => [5, 0.0, $item->name],
-            ItemChangeType::Modified => match (true) {
-                $item->percentageDelta < 0.0 => [0, $item->percentageDelta, $item->name],
-                $item->percentageDelta > 0.0 => [3, -$item->percentageDelta, $item->name],
-                default => [4, 0.0, $item->name],
-            },
-        };
     }
 
     private function formatCoverageItemRow(ItemDiff $itemDiff, float $newFileCoverageThreshold = 0.0): string
