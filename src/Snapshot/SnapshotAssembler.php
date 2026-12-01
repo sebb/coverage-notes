@@ -7,6 +7,7 @@ namespace Sebb\QualityNotes\Snapshot;
 use InvalidArgumentException;
 use Sebb\QualityNotes\Analysis\SourceAnalyzer;
 use Sebb\QualityNotes\Coverage\CloverParser;
+use Sebb\QualityNotes\Support\PathHelper;
 
 final readonly class SnapshotAssembler
 {
@@ -25,7 +26,7 @@ final readonly class SnapshotAssembler
             throw new InvalidArgumentException('No metric inputs provided. Specify at least one collector option (e.g. --clover=coverage.xml or --source=src).');
         }
 
-        if ($cloverRoot !== null && !$this->isAbsolutePath($cloverRoot)) {
+        if ($cloverRoot !== null && !PathHelper::isAbsolute($cloverRoot)) {
             throw new InvalidArgumentException(sprintf('The --clover-root option "%s" must be an absolute path.', $cloverRoot));
         }
 
@@ -40,12 +41,5 @@ final readonly class SnapshotAssembler
             types: $analysis?->types,
             metadata: $metadata,
         );
-    }
-
-    private function isAbsolutePath(string $path): bool
-    {
-        $trimmed = trim($path);
-
-        return $trimmed !== '' && (str_starts_with($trimmed, '/') || preg_match('/^[a-zA-Z]:[\/\\\\]/', $trimmed) === 1);
     }
 }

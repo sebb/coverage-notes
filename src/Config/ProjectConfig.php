@@ -7,6 +7,7 @@ namespace Sebb\QualityNotes\Config;
 use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Support\PathHelper;
 
 final readonly class ProjectConfig
 {
@@ -129,7 +130,7 @@ final readonly class ProjectConfig
             return null;
         }
 
-        if ($this->baseDirectory === null || str_starts_with($path, '/') || preg_match('/^[a-zA-Z]:[\/\\\\]/', $path) === 1) {
+        if ($this->baseDirectory === null || PathHelper::isAbsolute($path)) {
             return $path;
         }
 

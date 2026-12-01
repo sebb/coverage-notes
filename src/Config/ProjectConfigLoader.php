@@ -9,6 +9,7 @@ use JsonException;
 use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Support\PathHelper;
 use stdClass;
 use Throwable;
 
@@ -91,7 +92,7 @@ final readonly class ProjectConfigLoader
     {
         if ($explicitPath !== null) {
             $candidate = $explicitPath;
-            if (!$this->isAbsolutePath($candidate) && !is_file($candidate) && $workspaceRoot !== null) {
+            if (!PathHelper::isAbsolute($candidate) && !is_file($candidate) && $workspaceRoot !== null) {
                 $candidate = rtrim($workspaceRoot, '/\\') . '/' . $candidate;
             }
 
@@ -147,7 +148,7 @@ final readonly class ProjectConfigLoader
     private function parseNullableAbsolutePath(mixed $value, string $key, string $configPath): ?string
     {
         $raw = $this->parseNullableString($value, $key, $configPath);
-        if ($raw !== null && !$this->isAbsolutePath($raw)) {
+        if ($raw !== null && !PathHelper::isAbsolute($raw)) {
             throw new InvalidArgumentException(sprintf('Configuration key "%s" in "%s" must be an absolute path.', $key, $configPath));
         }
 
@@ -274,10 +275,5 @@ final readonly class ProjectConfigLoader
         }
 
         return $value;
-    }
-
-    private function isAbsolutePath(string $path): bool
-    {
-        return str_starts_with($path, '/') || preg_match('/^[a-zA-Z]:[\/\\\\]/', $path) === 1;
     }
 }

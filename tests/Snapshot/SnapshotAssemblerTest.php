@@ -162,4 +162,12 @@ final class SnapshotAssemblerTest extends TestCase
 
         $this->createAssembler()->collect(null, ['src'], $this->tempDir, 'app');
     }
+
+    public function testThrowsWhenCloverRootHasLeadingWhitespace(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must be an absolute path');
+
+        $this->createAssembler()->collect(null, ['src'], $this->tempDir, ' /app');
+    }
 }
