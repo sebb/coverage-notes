@@ -231,6 +231,47 @@ final class CiCommandTest extends TestCase
         self::assertFileDoesNotExist($reportPath);
     }
 
+    public function testCiWarnsWhenGitLabCodeQualitySkipsNonRelativePaths(): void
+    {
+        file_put_contents($this->git->repoDir . '/README.md', "# Demo\n");
+        $this->git->runGit(['add', 'README.md']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $this->git->runGit(['checkout', '-b', 'feat/outside-ci']);
+        $outsideClover = $this->git->rootDir . '/outside-ci-clover.xml';
+        file_put_contents($outsideClover, <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/outside/Outside.php">
+              <class name="App\Outside" namespace="App">
+                <metrics statements="10" coveredstatements="0"/>
+              </class>
+              <line num="5" type="method" name="run" complexity="6" crap="42.0" count="0"/>
+              <metrics statements="10" coveredstatements="0"/>
+            </file>
+            <metrics statements="10" coveredstatements="0"/>
+          </project>
+        </coverage>
+        XML);
+
+        $reportPath = $this->git->rootDir . '/outside-ci-report.json';
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $outsideClover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertSame("[]\n", file_get_contents($reportPath));
+        self::assertStringContainsString('Warning: Skipped 1 GitLab Code Quality finding(s) with non-repository-relative paths', $ciTester->getErrorOutput());
+    }
+
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void
     {
         file_put_contents($this->git->repoDir . '/file.txt', "v1\n");

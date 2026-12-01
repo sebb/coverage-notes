@@ -760,6 +760,7 @@ PHP);
         self::assertSame(Command::SUCCESS, $exitCode);
         self::assertFileExists($reportPath);
         self::assertSame("[]\n", file_get_contents($reportPath));
+        self::assertStringContainsString('Warning: Skipped 1 GitLab Code Quality finding(s) with non-repository-relative paths', $compareTester->getErrorOutput());
     }
 
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string

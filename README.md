@@ -293,6 +293,8 @@ test:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
+> **Note:** GitLab Code Quality requires repository-relative `location.path` values. If PHPUnit/Clover ran in a different directory than the CI checkout (for example `/app` vs `/builds/...`), pass `--workspace` matching that path root so Clover file prefixes strip cleanly; findings whose paths remain non-repository-relative are skipped with a warning on stderr.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

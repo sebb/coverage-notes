@@ -22,16 +22,18 @@ use Sebb\QualityNotes\Snapshot\MethodHotspot;
  */
 final readonly class GitLabCodeQualityFormatter
 {
-    public function format(QualityDiff $diff, float $newFileCoverageThreshold = 0.0): string
+    public function format(QualityDiff $diff, float $newFileCoverageThreshold = 0.0, int &$skippedNonRelativePaths = 0): string
     {
+        $skippedNonRelativePaths = 0;
+
         /** @var array<string, int> $seedCounts */
         $seedCounts = [];
 
         $findings = [
-            ...$this->collectCognitiveHotspots($diff, $seedCounts),
-            ...$this->collectCrapHotspots($diff, $seedCounts),
-            ...$this->collectCoverageFindings($diff, $newFileCoverageThreshold, $seedCounts),
-            ...$this->collectTypeCoverageFindings($diff, $seedCounts),
+            ...$this->collectCognitiveHotspots($diff, $seedCounts, $skippedNonRelativePaths),
+            ...$this->collectCrapHotspots($diff, $seedCounts, $skippedNonRelativePaths),
+            ...$this->collectCoverageFindings($diff, $newFileCoverageThreshold, $seedCounts, $skippedNonRelativePaths),
+            ...$this->collectTypeCoverageFindings($diff, $seedCounts, $skippedNonRelativePaths),
         ];
 
         usort($findings, static fn (array $a, array $b): int => [
@@ -54,7 +56,7 @@ final readonly class GitLabCodeQualityFormatter
      *
      * @return list<CodeQualityFinding>
      */
-    private function collectCognitiveHotspots(QualityDiff $diff, array &$seedCounts): array
+    private function collectCognitiveHotspots(QualityDiff $diff, array &$seedCounts, int &$skippedNonRelativePaths): array
     {
         if ($diff->complexity === null) {
             return [];
@@ -66,6 +68,7 @@ final readonly class GitLabCodeQualityFormatter
         foreach ($diff->metadata->cognitiveHotspots as $hotspot) {
             $path = $this->normalizeRepositoryPath($hotspot->path);
             if ($path === null) {
+                ++$skippedNonRelativePaths;
                 continue;
             }
 
@@ -94,7 +97,7 @@ final readonly class GitLabCodeQualityFormatter
      *
      * @return list<CodeQualityFinding>
      */
-    private function collectCrapHotspots(QualityDiff $diff, array &$seedCounts): array
+    private function collectCrapHotspots(QualityDiff $diff, array &$seedCounts, int &$skippedNonRelativePaths): array
     {
         if ($diff->coverage === null) {
             return [];
@@ -106,6 +109,7 @@ final readonly class GitLabCodeQualityFormatter
         foreach ($diff->metadata->crapHotspots as $hotspot) {
             $path = $this->normalizeRepositoryPath($hotspot->path);
             if ($path === null) {
+                ++$skippedNonRelativePaths;
                 continue;
             }
 
@@ -133,7 +137,7 @@ final readonly class GitLabCodeQualityFormatter
      *
      * @return list<CodeQualityFinding>
      */
-    private function collectCoverageFindings(QualityDiff $diff, float $newFileCoverageThreshold, array &$seedCounts): array
+    private function collectCoverageFindings(QualityDiff $diff, float $newFileCoverageThreshold, array &$seedCounts, int &$skippedNonRelativePaths): array
     {
         if ($diff->coverage === null) {
             return [];
@@ -142,25 +146,37 @@ final readonly class GitLabCodeQualityFormatter
         $findings = [];
 
         foreach ($diff->coverage->changedItems as $itemDiff) {
-            $location = $diff->metadata->resolveLocation($itemDiff->name);
-            $path = $location !== null ? $this->normalizeRepositoryPath($location->path) : null;
-            if ($location === null || $path === null) {
+            if (!$this->shouldReportCoverageItem($itemDiff, $newFileCoverageThreshold)) {
                 continue;
             }
 
-            $finding = $this->buildCoverageFinding($itemDiff, $path, $location->line, $newFileCoverageThreshold, $seedCounts);
-            if ($finding !== null) {
-                $findings[] = $finding;
+            $location = $diff->metadata->resolveLocation($itemDiff->name);
+            if ($location === null) {
+                continue;
             }
+
+            $path = $this->normalizeRepositoryPath($location->path);
+            if ($path === null) {
+                ++$skippedNonRelativePaths;
+                continue;
+            }
+
+            $findings[] = $this->buildCoverageFinding($itemDiff, $path, $location->line, $newFileCoverageThreshold, $seedCounts);
         }
 
         return $findings;
     }
 
+    private function shouldReportCoverageItem(ItemDiff $itemDiff, float $newFileCoverageThreshold): bool
+    {
+        return ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold) && $itemDiff->current !== null)
+            || ($itemDiff->type === ItemChangeType::Modified && $itemDiff->percentageDelta < 0.0);
+    }
+
     /**
      * @param array<string, int> $seedCounts
      *
-     * @return ?CodeQualityFinding
+     * @return CodeQualityFinding
      */
     private function buildCoverageFinding(
         ItemDiff $itemDiff,
@@ -168,7 +184,7 @@ final readonly class GitLabCodeQualityFormatter
         int $line,
         float $newFileCoverageThreshold,
         array &$seedCounts,
-    ): ?array {
+    ): array {
         if ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold) && $itemDiff->current !== null) {
             $checkName = 'quality-notes/low-new-file-coverage';
 
@@ -189,27 +205,23 @@ final readonly class GitLabCodeQualityFormatter
             );
         }
 
-        if ($itemDiff->type === ItemChangeType::Modified && $itemDiff->percentageDelta < 0.0) {
-            $checkName = 'quality-notes/coverage-regression';
+        $checkName = 'quality-notes/coverage-regression';
 
-            return $this->buildFinding(
-                description: sprintf(
-                    'Test coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
-                    $itemDiff->name,
-                    abs($itemDiff->percentageDelta),
-                    $itemDiff->baseline->percentage ?? 0.0,
-                    $itemDiff->current->percentage ?? 0.0,
-                ),
-                checkName: $checkName,
-                severity: abs($itemDiff->percentageDelta) >= 10.0 ? 'major' : 'minor',
-                path: $path,
-                line: $line,
-                seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
-                seedCounts: $seedCounts,
-            );
-        }
-
-        return null;
+        return $this->buildFinding(
+            description: sprintf(
+                'Test coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
+                $itemDiff->name,
+                abs($itemDiff->percentageDelta),
+                $itemDiff->baseline->percentage ?? 0.0,
+                $itemDiff->current->percentage ?? 0.0,
+            ),
+            checkName: $checkName,
+            severity: abs($itemDiff->percentageDelta) >= 10.0 ? 'major' : 'minor',
+            path: $path,
+            line: $line,
+            seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
+            seedCounts: $seedCounts,
+        );
     }
 
     /**
@@ -217,7 +229,7 @@ final readonly class GitLabCodeQualityFormatter
      *
      * @return list<CodeQualityFinding>
      */
-    private function collectTypeCoverageFindings(QualityDiff $diff, array &$seedCounts): array
+    private function collectTypeCoverageFindings(QualityDiff $diff, array &$seedCounts, int &$skippedNonRelativePaths): array
     {
         if ($diff->types === null) {
             return [];
@@ -232,8 +244,13 @@ final readonly class GitLabCodeQualityFormatter
             }
 
             $location = $diff->metadata->resolveLocation($itemDiff->name);
-            $path = $location !== null ? $this->normalizeRepositoryPath($location->path) : null;
-            if ($location === null || $path === null) {
+            if ($location === null) {
+                continue;
+            }
+
+            $path = $this->normalizeRepositoryPath($location->path);
+            if ($path === null) {
+                ++$skippedNonRelativePaths;
                 continue;
             }
 

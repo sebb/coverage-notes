@@ -219,11 +219,18 @@ final readonly class CiCommand
         );
 
         if ($gitlabCodequality !== null) {
+            $skippedNonRelativePaths = 0;
             $this->fileWriter->write(
                 $gitlabCodequality,
-                $this->gitLabCodeQualityFormatter->format($qualityDiff, $threshold),
+                $this->gitLabCodeQualityFormatter->format($qualityDiff, $threshold, $skippedNonRelativePaths),
                 'GitLab Code Quality report',
             );
+            if ($skippedNonRelativePaths > 0) {
+                $errorOutput->writeln(sprintf(
+                    '<comment>Warning: Skipped %d GitLab Code Quality finding(s) with non-repository-relative paths (check --workspace or Clover path prefixes).</comment>',
+                    $skippedNonRelativePaths,
+                ));
+            }
         }
 
         $gateFailure = $gates->evaluate($qualityDiff);

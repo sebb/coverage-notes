@@ -285,8 +285,10 @@ final class GitLabCodeQualityFormatterTest extends TestCase
             metadata: $metadata,
         );
 
-        $decoded = $this->decodeFindings((new GitLabCodeQualityFormatter())->format($diff));
+        $skipped = 0;
+        $decoded = $this->decodeFindings((new GitLabCodeQualityFormatter())->format($diff, skippedNonRelativePaths: $skipped));
 
+        self::assertSame(22, $skipped);
         self::assertCount(4, $decoded);
         foreach ($decoded as $finding) {
             self::assertSame('src/Valid.php', $finding['location']['path']);
@@ -299,20 +301,24 @@ final class GitLabCodeQualityFormatterTest extends TestCase
             itemLocations: [
                 'App\Improved' => new ItemLocation('src/Improved.php', 5),
                 'App\WellTestedNew' => new ItemLocation('src/WellTestedNew.php', 5),
+                'App\OutsideImproved' => new ItemLocation('/outside/Improved.php', 5),
             ],
         );
 
         $coverageDiff = new CoverageDiff(
-            current: new CoverageSummary(new ItemMetrics(20, 18)),
+            current: new CoverageSummary(new ItemMetrics(30, 27)),
             changedItems: [
                 'App\Improved' => new ItemDiff('App\Improved', ItemChangeType::Modified, new ItemMetrics(10, 5), new ItemMetrics(10, 9)),
                 'App\WellTestedNew' => new ItemDiff('App\WellTestedNew', ItemChangeType::Added, null, new ItemMetrics(10, 9)),
+                'App\OutsideImproved' => new ItemDiff('App\OutsideImproved', ItemChangeType::Modified, new ItemMetrics(10, 5), new ItemMetrics(10, 9)),
             ],
         );
 
         $diff = new QualityDiff(coverage: $coverageDiff, metadata: $metadata);
 
-        self::assertSame("[]\n", (new GitLabCodeQualityFormatter())->format($diff, newFileCoverageThreshold: 80.0));
+        $skipped = 0;
+        self::assertSame("[]\n", (new GitLabCodeQualityFormatter())->format($diff, newFileCoverageThreshold: 80.0, skippedNonRelativePaths: $skipped));
+        self::assertSame(0, $skipped);
     }
 
     /**
