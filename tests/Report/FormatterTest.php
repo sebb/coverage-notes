@@ -63,7 +63,9 @@ final class FormatterTest extends TestCase
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput);
         $consoleText = $consoleOutput->fetch();
-        self::assertStringContainsString('Overall Coverage: 80.00% ➔ 80.00% (0.00% vs abc1234 | 40/50 statements)', $consoleText);
+        self::assertStringContainsString('Overall Coverage: 80.00% (unchanged vs abc1234 | 40/50 statements)', $consoleText);
+        self::assertStringNotContainsString('➔', $consoleText);
+        self::assertDoesNotMatchRegularExpression('/(?<!\d)0\.00%/', $consoleText);
         self::assertStringContainsString('No item-level coverage changes.', $consoleText);
 
         $markdown = (new MarkdownFormatter())->format($diff);
@@ -477,8 +479,12 @@ final class FormatterTest extends TestCase
         $consoleText = $consoleOutput->fetch();
         self::assertStringContainsString('App\RemovedComplexity', $consoleText);
         self::assertStringContainsString('was 4/5', $consoleText);
+        self::assertStringContainsString('tot +4', $consoleText);
+        self::assertStringContainsString('App\ZeroDelta', $consoleText);
+        self::assertStringContainsString('UNCHANGED', $consoleText);
         self::assertStringContainsString('App\TypeRemoved', $consoleText);
         self::assertStringContainsString('was 3/4', $consoleText);
+        self::assertStringContainsString('1/2 → 2/4', $consoleText);
 
         // Also cover unchanged project summary rows + empty changedItems on ConsoleFormatter
         $unchangedDiff = new QualityDiff(
@@ -496,8 +502,193 @@ final class FormatterTest extends TestCase
         $unchangedConsole = new BufferedOutput();
         (new ConsoleFormatter())->render($unchangedDiff, $unchangedConsole);
         $unchangedConsoleText = $unchangedConsole->fetch();
+        self::assertStringContainsString('Overall Coverage: 90.00% (unchanged vs fedcba9 | 90/100 statements | Max CRAP 25.00)', $unchangedConsoleText);
+        self::assertStringContainsString('Cognitive Complexity: max 18 (unchanged vs fedcba9 | avg 4.00, 1 hotspots)', $unchangedConsoleText);
+        self::assertStringContainsString('Cyclomatic Complexity: max 10 (unchanged | avg 3.00, 10 methods)', $unchangedConsoleText);
+        self::assertStringContainsString('Type Coverage: 90.00% (unchanged vs fedcba9 | 18/20 declarations)', $unchangedConsoleText);
+        self::assertStringNotContainsString('➔', $unchangedConsoleText);
         self::assertStringContainsString('No item-level complexity changes.', $unchangedConsoleText);
         self::assertStringContainsString('No item-level type coverage changes.', $unchangedConsoleText);
+    }
+
+    public function testConsoleFormatterHandlesUnchangedOverallWithItemChanges(): void
+    {
+        $baseline = new CoverageSummary(
+            project: new ItemMetrics(statements: 50, covered: 40),
+            items: [
+                'App\Service\FlatService' => new ItemMetrics(statements: 10, covered: 10),
+                'App\Service\DropService' => new ItemMetrics(statements: 40, covered: 30),
+            ],
+        );
+
+        $current = new CoverageSummary(
+            project: new ItemMetrics(statements: 55, covered: 44),
+            items: [
+                'App\Service\FlatService' => new ItemMetrics(statements: 15, covered: 15),
+                'App\Service\DropService' => new ItemMetrics(statements: 40, covered: 29),
+            ],
+        );
+
+        $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'b6c5271abcdef'));
+
+        $consoleOutput = new BufferedOutput();
+        (new ConsoleFormatter())->render($diff, $consoleOutput);
+        $consoleText = $consoleOutput->fetch();
+
+        self::assertStringContainsString('Overall Coverage: 80.00% (unchanged vs b6c5271 | 44/55 statements)', $consoleText);
+        self::assertStringNotContainsString('➔', $consoleText);
+        self::assertStringContainsString('UNCHANGED', $consoleText);
+        self::assertStringContainsString('unchanged', $consoleText);
+        self::assertStringContainsString('10/10 → 15/15', $consoleText);
+    }
+
+    public function testFormattersHighlightNewlyAddedFilesWithLowCoverage(): void
+    {
+        $baseline = new CoverageSummary(
+            project: new ItemMetrics(statements: 50, covered: 45),
+            items: [
+                'App\Service\DropService' => new ItemMetrics(statements: 30, covered: 27),
+                'App\Service\GainService' => new ItemMetrics(statements: 10, covered: 8),
+                'App\Service\FlatService' => new ItemMetrics(statements: 5, covered: 5),
+                'App\Service\RemovedService' => new ItemMetrics(statements: 5, covered: 5),
+            ],
+        );
+
+        $current = new CoverageSummary(
+            project: new ItemMetrics(statements: 100, covered: 65),
+            items: [
+                'App\Service\DropService' => new ItemMetrics(statements: 30, covered: 24),
+                'App\Service\GainService' => new ItemMetrics(statements: 10, covered: 10),
+                'App\Service\FlatService' => new ItemMetrics(statements: 10, covered: 10),
+                'App\Service\ZeroNewService' => new ItemMetrics(statements: 10, covered: 0),
+                'App\Service\LowNewService' => new ItemMetrics(statements: 10, covered: 5),
+                'App\Service\MetThresholdService' => new ItemMetrics(statements: 10, covered: 8),
+                'App\Service\HighNewService' => new ItemMetrics(statements: 20, covered: 18),
+                'App\Service\EmptyNewService' => new ItemMetrics(statements: 0, covered: 0),
+            ],
+        );
+
+        $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'abcdef123456'));
+
+        // Default threshold (0.0): only 0%-covered non-empty new file is flagged
+        $defaultMarkdown = (new MarkdownFormatter())->format($diff);
+        self::assertStringContainsString('| `App\Service\ZeroNewService` | 0.00% | ⚠️ **New (low coverage)** | 0/10 |', $defaultMarkdown);
+        self::assertStringContainsString('| `App\Service\LowNewService` | 50.00% | 🆕 New | 5/10 |', $defaultMarkdown);
+        self::assertStringContainsString('| `App\Service\EmptyNewService` | 100.00% | 🆕 New | 0/0 |', $defaultMarkdown);
+
+        $defaultConsole = new BufferedOutput();
+        (new ConsoleFormatter())->render($diff, $defaultConsole);
+        $defaultConsoleText = $defaultConsole->fetch();
+        self::assertStringContainsString('NEW (LOW)', $defaultConsoleText);
+        self::assertMatchesRegularExpression('/NEW \(LOW\).*App\\\\Service\\\\ZeroNewService.*low/s', $defaultConsoleText);
+
+        // Custom threshold (80.0): flags 0% and 50%, leaves 80% and 90% as normal New, sorts low-coverage new first
+        $customMarkdown = (new MarkdownFormatter())->format($diff, newFileCoverageThreshold: 80.0);
+        $expectedOrder = [
+            '| `App\Service\DropService` | 80.00% | 🔴 **-10.00%** | 24/30 |',
+            '| `App\Service\ZeroNewService` | 0.00% | ⚠️ **New (low coverage)** | 0/10 |',
+            '| `App\Service\LowNewService` | 50.00% | ⚠️ **New (low coverage)** | 5/10 |',
+            '| `App\Service\EmptyNewService` | 100.00% | 🆕 New | 0/0 |',
+            '| `App\Service\HighNewService` | 90.00% | 🆕 New | 18/20 |',
+            '| `App\Service\MetThresholdService` | 80.00% | 🆕 New | 8/10 |',
+            '| `App\Service\GainService` | 100.00% | 🟢 **+20.00%** | 10/10 |',
+            '| `App\Service\FlatService` | 100.00% | ⚪ Unchanged | 5/5 → 10/10 |',
+            '| ~~`App\Service\RemovedService`~~ | ~~100.00%~~ | 🗑️ Removed | ~~5/5~~ |',
+        ];
+
+        $previousPos = -1;
+        foreach ($expectedOrder as $row) {
+            $pos = strpos($customMarkdown, $row);
+            self::assertNotFalse($pos, sprintf('Expected row not found: %s', $row));
+            self::assertGreaterThan($previousPos, $pos);
+            $previousPos = $pos;
+        }
+
+        $customConsole = new BufferedOutput();
+        (new ConsoleFormatter())->render($diff, $customConsole, newFileCoverageThreshold: 80.0);
+        $customConsoleText = $customConsole->fetch();
+        self::assertMatchesRegularExpression('/NEW \(LOW\).*App\\\\Service\\\\LowNewService/s', $customConsoleText);
+        self::assertMatchesRegularExpression('/\|\s*NEW\s*\|\s*App\\\\Service\\\\MetThresholdService/', $customConsoleText);
+
+        $expectedConsoleOrder = [
+            'App\Service\DropService',
+            'App\Service\ZeroNewService',
+            'App\Service\LowNewService',
+            'App\Service\EmptyNewService',
+            'App\Service\HighNewService',
+            'App\Service\MetThresholdService',
+            'App\Service\GainService',
+            'App\Service\FlatService',
+            'App\Service\RemovedService',
+        ];
+        $previousConsolePos = -1;
+        foreach ($expectedConsoleOrder as $itemName) {
+            $pos = strpos($customConsoleText, $itemName);
+            self::assertNotFalse($pos, sprintf('Expected item not found in console output: %s', $itemName));
+            self::assertGreaterThan($previousConsolePos, $pos);
+            $previousConsolePos = $pos;
+        }
+    }
+
+    public function testConsoleFormatterReportsFlatMaxComplexityChangesAndCyclomaticItemDelta(): void
+    {
+        $baseline = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 4,
+                ncloc: 80,
+                cyclomatic: new ComplexityDistribution(total: 12, avg: 3.0, max: 8),
+                cognitive: new ComplexityDistribution(total: 40, avg: 10.0, max: 10, hotspots: 0),
+            ),
+            items: [
+                'App\CycOnlyWorse' => new ComplexityItemMetrics(2, 30, new ComplexityDistribution(4, 2.0, 3), new ComplexityDistribution(4, 2.0, 2, 0)),
+            ],
+        );
+
+        $worseAvg = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 4,
+                ncloc: 90,
+                cyclomatic: new ComplexityDistribution(total: 14, avg: 3.5, max: 8),
+                cognitive: new ComplexityDistribution(total: 60, avg: 15.0, max: 10, hotspots: 1),
+            ),
+            items: [
+                'App\CycOnlyWorse' => new ComplexityItemMetrics(2, 30, new ComplexityDistribution(6, 3.0, 5), new ComplexityDistribution(4, 2.0, 2, 0)),
+            ],
+        );
+
+        $worseDiff = new QualityDiff(complexity: (new ComplexityDiffer())->diff($worseAvg, $baseline, 'abcdef123456'));
+        $worseOut = new BufferedOutput();
+        (new ConsoleFormatter())->render($worseDiff, $worseOut);
+        $worseText = $worseOut->fetch();
+
+        self::assertStringNotContainsString('unchanged', $worseText);
+        self::assertStringContainsString('Cognitive Complexity: max 10 (avg +5.00, hotspots +1 vs abcdef1 | avg 15.00, 1 hotspots)', $worseText);
+        self::assertStringContainsString('Cyclomatic Complexity: max 8 (avg +0.50 | avg 3.50, 4 methods)', $worseText);
+        self::assertStringContainsString('cyc +2', $worseText);
+
+        $betterAvg = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(
+                files: 2,
+                classes: 2,
+                methods: 4,
+                ncloc: 75,
+                cyclomatic: new ComplexityDistribution(total: 10, avg: 2.5, max: 8),
+                cognitive: new ComplexityDistribution(total: 38, avg: 9.5, max: 10, hotspots: 0),
+            ),
+        );
+
+        $betterDiff = new QualityDiff(complexity: (new ComplexityDiffer())->diff($betterAvg, $baseline, 'abcdef123456'));
+        $betterOut = new BufferedOutput();
+        (new ConsoleFormatter())->render($betterDiff, $betterOut);
+        $betterText = $betterOut->fetch();
+
+        self::assertStringNotContainsString('unchanged', $betterText);
+        self::assertStringContainsString('Cognitive Complexity: max 10 (avg -0.50 vs abcdef1 | avg 9.50, 0 hotspots)', $betterText);
+        self::assertStringContainsString('Cyclomatic Complexity: max 8 (avg -0.50 | avg 2.50, 4 methods)', $betterText);
     }
 
     public function testFormattersPreserveDivergingPerSectionBaselinesAndWalkBackCounts(): void

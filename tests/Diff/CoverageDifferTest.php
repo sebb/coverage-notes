@@ -9,6 +9,7 @@ use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Diff\CoverageDiffer;
 use Sebb\QualityNotes\Diff\ItemChangeType;
+use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
 
@@ -51,5 +52,59 @@ final class CoverageDifferTest extends TestCase
         self::assertStringContainsString('| `App\Validator\CouponValidator` | 100.00% | 🆕 New | 20/20 |', $markdown);
         self::assertStringContainsString('| `App\Service\PaymentService` | 90.00% | 🟢 **+10.00%** | 45/50 |', $markdown);
         self::assertStringContainsString('| ~~`App\Legacy\OldHelper`~~ | ~~100.00%~~ | 🗑️ Removed | ~~20/20~~ |', $markdown);
+    }
+
+    public function testItemDiffDetectsNewItemsWithLowCoverage(): void
+    {
+        $zeroAdded = new ItemDiff(
+            name: 'App\NewZero',
+            type: ItemChangeType::Added,
+            baseline: null,
+            current: new ItemMetrics(statements: 10, covered: 0),
+        );
+        self::assertTrue($zeroAdded->isNewWithLowCoverage());
+        self::assertTrue($zeroAdded->isNewWithLowCoverage(80.0));
+
+        $partialAdded = new ItemDiff(
+            name: 'App\NewPartial',
+            type: ItemChangeType::Added,
+            baseline: null,
+            current: new ItemMetrics(statements: 10, covered: 5),
+        );
+        self::assertFalse($partialAdded->isNewWithLowCoverage());
+        self::assertTrue($partialAdded->isNewWithLowCoverage(80.0));
+
+        $thresholdMetAdded = new ItemDiff(
+            name: 'App\NewThresholdMet',
+            type: ItemChangeType::Added,
+            baseline: null,
+            current: new ItemMetrics(statements: 10, covered: 8),
+        );
+        self::assertFalse($thresholdMetAdded->isNewWithLowCoverage(80.0));
+
+        $emptyAdded = new ItemDiff(
+            name: 'App\NewEmpty',
+            type: ItemChangeType::Added,
+            baseline: null,
+            current: new ItemMetrics(statements: 0, covered: 0),
+        );
+        self::assertFalse($emptyAdded->isNewWithLowCoverage());
+        self::assertFalse($emptyAdded->isNewWithLowCoverage(80.0));
+
+        $modifiedZero = new ItemDiff(
+            name: 'App\ModifiedZero',
+            type: ItemChangeType::Modified,
+            baseline: new ItemMetrics(statements: 10, covered: 5),
+            current: new ItemMetrics(statements: 10, covered: 0),
+        );
+        self::assertFalse($modifiedZero->isNewWithLowCoverage(80.0));
+
+        $removed = new ItemDiff(
+            name: 'App\Removed',
+            type: ItemChangeType::Removed,
+            baseline: new ItemMetrics(statements: 10, covered: 0),
+            current: null,
+        );
+        self::assertFalse($removed->isNewWithLowCoverage(80.0));
     }
 }
