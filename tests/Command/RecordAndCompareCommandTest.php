@@ -124,7 +124,7 @@ final class RecordAndCompareCommandTest extends TestCase
         ]);
         self::assertSame(Command::SUCCESS, $markdownExit);
         $markdownDisplay = $compareTester->getDisplay();
-        self::assertStringContainsString('### 🟢 Coverage: 85.00% (+3.00%)', $markdownDisplay);
+        self::assertStringContainsString('### 🟢 Test Coverage: 85.00% (+3.00%)', $markdownDisplay);
         self::assertStringContainsString('Up from 82.00% vs `', $markdownDisplay);
         self::assertStringContainsString('*(1 commit behind target)*', $markdownDisplay);
 
@@ -136,7 +136,7 @@ final class RecordAndCompareCommandTest extends TestCase
             '--format' => 'console',
         ]);
         self::assertSame(Command::SUCCESS, $consoleExit);
-        self::assertStringContainsString('Overall Coverage: 82.00% ➔ 85.00%', $compareTester->getDisplay());
+        self::assertStringContainsString('Test Coverage: 82.00% ➔ 85.00%', $compareTester->getDisplay());
 
         $jsonExit = $compareTester->execute([
             '--clover' => $cloverCurrent,
@@ -338,7 +338,7 @@ final class RecordAndCompareCommandTest extends TestCase
             '--no-fetch' => true,
         ]);
         self::assertSame(Command::SUCCESS, $compareExit);
-        self::assertStringContainsString('Overall Coverage: 80.00% ➔ 85.00%', $compareTester->getDisplay());
+        self::assertStringContainsString('Test Coverage: 80.00% ➔ 85.00%', $compareTester->getDisplay());
 
         // Legacy flat note on HEAD is ignored as baseline and overwritten by RecordCommand
         $this->git->runGit(['checkout', '--orphan', 'legacy-only']);
@@ -460,7 +460,7 @@ final class RecordAndCompareCommandTest extends TestCase
         ]);
         self::assertSame(Command::SUCCESS, $sourceOnlyCompareExit);
         self::assertStringContainsString('Cognitive Complexity:', $compareTester->getDisplay());
-        self::assertStringNotContainsString('Overall Coverage:', $compareTester->getDisplay());
+        self::assertStringNotContainsString('Test Coverage:', $compareTester->getDisplay());
 
         // Mismatched quality gates without their corresponding collector fail cleanly
         $covGateWithoutCloverExit = $compareTester->execute([

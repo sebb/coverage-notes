@@ -146,8 +146,8 @@ final readonly class HistoryCommand
         $headers = ['Commit', 'Date'];
 
         if ($hasCoverage) {
-            $headers[] = 'Coverage';
-            $headers[] = $hasComplexity || $hasTypes ? 'Cov Δ' : 'Delta';
+            $headers[] = 'Test Coverage';
+            $headers[] = $hasComplexity || $hasTypes ? 'Test Δ' : 'Delta';
             $headers[] = 'Statements';
         }
         if ($hasComplexity) {

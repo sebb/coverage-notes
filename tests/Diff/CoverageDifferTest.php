@@ -47,7 +47,7 @@ final class CoverageDifferTest extends TestCase
         self::assertSame(ItemChangeType::Added, $diff->changedItems['App\Validator\CouponValidator']->type);
 
         $markdown = (new MarkdownFormatter())->format(new QualityDiff(coverage: $diff));
-        self::assertStringContainsString('### 🟢 Coverage: 85.00% (+5.00%)', $markdown);
+        self::assertStringContainsString('### 🟢 Test Coverage: 85.00% (+5.00%)', $markdown);
         self::assertStringContainsString('Up from 80.00% vs `a1b2c3d` · 85/100 statements', $markdown);
         self::assertStringContainsString('| `App\Validator\CouponValidator` | 100.00% | 🆕 New | 20/20 |', $markdown);
         self::assertStringContainsString('| `App\Service\PaymentService` | 90.00% | 🟢 **+10.00%** | 45/50 |', $markdown);

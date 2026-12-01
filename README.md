@@ -80,7 +80,7 @@ jobs:
       - run: composer install --no-interaction --prefer-dist
       - run: vendor/bin/phpunit --coverage-clover=coverage.xml
 
-      - uses: sebb/quality-notes@v0.3.1
+      - uses: sebb/quality-notes@v0.4.0
         with:
           clover-file: coverage.xml
           source: src
@@ -173,7 +173,7 @@ Compared against `a1b2c3d`
 
 | Metric | Baseline | Current | Change |
 | :--- | ---: | ---: | :--- |
-| Coverage | 80.00% | 85.00% (85/100) | 🟢 **+5.00%** |
+| Test Coverage | 80.00% | 85.00% (85/100) | 🟢 **+5.00%** |
 | Max CRAP | 18.00 | 12.00 | 🟢 **-6.00** |
 | Cognitive Complexity | max 14 · avg 2.40 | max 10 · avg 1.95 | 🟢 **max -4 · avg -0.45** |
 | Cyclomatic Complexity | max 12 · avg 2.20 | max 10 · avg 2.00 | 🟢 **max -2 · avg -0.20** |

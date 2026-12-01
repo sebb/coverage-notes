@@ -394,7 +394,7 @@ final class HistoryCommandTest extends TestCase
 
         self::assertSame(Command::SUCCESS, $exitCode);
         $display = $tester->getDisplay();
-        self::assertStringContainsString('Cov Δ', $display);
+        self::assertStringContainsString('Test Δ', $display);
         self::assertStringContainsString('Cognitive (Max/Avg)', $display);
         self::assertStringContainsString('Cog Δ', $display);
         self::assertStringContainsString('Types Δ', $display);
@@ -415,7 +415,7 @@ final class HistoryCommandTest extends TestCase
 
         self::assertSame(Command::SUCCESS, $exitCode);
         $display = $tester->getDisplay();
-        self::assertStringContainsString('Coverage', $display);
+        self::assertStringContainsString('Test Coverage', $display);
         $this->assertRowMatches($display, 'Commit without note', 'N/A', '-');
     }
 
