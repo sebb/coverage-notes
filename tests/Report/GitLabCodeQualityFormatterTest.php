@@ -34,9 +34,10 @@ final class GitLabCodeQualityFormatterTest extends TestCase
     {
         $formatter = new GitLabCodeQualityFormatter();
 
-        $json = $formatter->format(new QualityDiff());
+        $report = $formatter->format(new QualityDiff());
 
-        self::assertSame("[]\n", $json);
+        self::assertSame("[]\n", $report->json);
+        self::assertSame(0, $report->skippedNonRelativePaths);
     }
 
     public function testFormatsAllFindingTypesWithStableUniqueFingerprintsAndDeterministicSorting(): void
@@ -128,8 +129,9 @@ final class GitLabCodeQualityFormatterTest extends TestCase
         );
 
         $formatter = new GitLabCodeQualityFormatter();
-        $json = $formatter->format($diff, newFileCoverageThreshold: 80.0);
-        $decoded = $this->decodeFindings($json);
+        $report = $formatter->format($diff, newFileCoverageThreshold: 80.0);
+        self::assertSame(0, $report->skippedNonRelativePaths);
+        $decoded = $this->decodeFindings($report->json);
 
         self::assertCount(10, $decoded);
 
@@ -174,8 +176,8 @@ final class GitLabCodeQualityFormatterTest extends TestCase
                 new MethodHotspot('App\Service\OrderService', 'process', 'src/Service/OrderService.php', 50, 40.0),
             ],
         );
-        $updatedJson = $formatter->format(new QualityDiff(complexity: $complexityDiff, metadata: $updatedMetadata));
-        $updatedDecoded = $this->decodeFindings($updatedJson);
+        $updatedReport = $formatter->format(new QualityDiff(complexity: $complexityDiff, metadata: $updatedMetadata));
+        $updatedDecoded = $this->decodeFindings($updatedReport->json);
         self::assertCount(1, $updatedDecoded);
 
         $originalProcessCog = array_values(array_filter(
@@ -285,10 +287,10 @@ final class GitLabCodeQualityFormatterTest extends TestCase
             metadata: $metadata,
         );
 
-        $skipped = 0;
-        $decoded = $this->decodeFindings((new GitLabCodeQualityFormatter())->format($diff, skippedNonRelativePaths: $skipped));
+        $report = (new GitLabCodeQualityFormatter())->format($diff);
+        $decoded = $this->decodeFindings($report->json);
 
-        self::assertSame(22, $skipped);
+        self::assertSame(22, $report->skippedNonRelativePaths);
         self::assertCount(4, $decoded);
         foreach ($decoded as $finding) {
             self::assertSame('src/Valid.php', $finding['location']['path']);
@@ -316,9 +318,9 @@ final class GitLabCodeQualityFormatterTest extends TestCase
 
         $diff = new QualityDiff(coverage: $coverageDiff, metadata: $metadata);
 
-        $skipped = 0;
-        self::assertSame("[]\n", (new GitLabCodeQualityFormatter())->format($diff, newFileCoverageThreshold: 80.0, skippedNonRelativePaths: $skipped));
-        self::assertSame(0, $skipped);
+        $report = (new GitLabCodeQualityFormatter())->format($diff, newFileCoverageThreshold: 80.0);
+        self::assertSame("[]\n", $report->json);
+        self::assertSame(0, $report->skippedNonRelativePaths);
     }
 
     /**

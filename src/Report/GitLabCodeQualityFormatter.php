@@ -13,7 +13,7 @@ use Sebb\QualityNotes\Snapshot\MethodHotspot;
 
 final readonly class GitLabCodeQualityFormatter
 {
-    public function format(QualityDiff $diff, float $newFileCoverageThreshold = 0.0, int &$skippedNonRelativePaths = 0): string
+    public function format(QualityDiff $diff, float $newFileCoverageThreshold = 0.0): CodeQualityReport
     {
         $skippedNonRelativePaths = 0;
 
@@ -39,7 +39,10 @@ final readonly class GitLabCodeQualityFormatter
             $b->fingerprint,
         ]);
 
-        return json_encode($findings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        return new CodeQualityReport(
+            json: json_encode($findings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
+            skippedNonRelativePaths: $skippedNonRelativePaths,
+        );
     }
 
     /**

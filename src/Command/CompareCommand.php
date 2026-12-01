@@ -137,16 +137,16 @@ final readonly class CompareCommand
 
         if ($gitlabCodequality !== null) {
             try {
-                $skippedNonRelativePaths = 0;
+                $report = $this->gitLabCodeQualityFormatter->format($qualityDiff, $effectiveNewFileCoverageThreshold);
                 $this->fileWriter->write(
                     $gitlabCodequality,
-                    $this->gitLabCodeQualityFormatter->format($qualityDiff, $effectiveNewFileCoverageThreshold, $skippedNonRelativePaths),
+                    $report->json,
                     'GitLab Code Quality report',
                 );
-                if ($skippedNonRelativePaths > 0) {
+                if ($report->skippedNonRelativePaths > 0) {
                     $errorOutput->writeln(sprintf(
                         '<comment>Warning: Skipped %d GitLab Code Quality finding(s) with non-repository-relative paths (check --workspace or Clover path prefixes).</comment>',
-                        $skippedNonRelativePaths,
+                        $report->skippedNonRelativePaths,
                     ));
                 }
             } catch (Throwable $e) {
