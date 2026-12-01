@@ -496,4 +496,32 @@ final class HistoryCommandTest extends TestCase
             $storage->recordNote(new QualitySnapshot(coverage: $summary));
         }
     }
+
+    public function testHistoryUsesProjectConfigRefAndCliOverride(): void
+    {
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'Commit with custom ref']);
+        $storage->recordNote(new QualitySnapshot(coverage: new CoverageSummary(new ItemMetrics(10, 8))), 'HEAD', 'custom-ref');
+
+        file_put_contents($this->git->repoDir . '/quality-notes.json', json_encode([
+            'ref' => 'custom-ref',
+        ], JSON_THROW_ON_ERROR));
+
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
+        self::assertSame(Command::SUCCESS, $tester->execute([
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]));
+        self::assertStringContainsString('80.00%', $tester->getDisplay());
+
+        // CLI --ref overrides quality-notes.json
+        self::assertSame(Command::SUCCESS, $tester->execute([
+            '--limit' => '1',
+            '--ref' => 'quality',
+            '--no-fetch' => true,
+        ]));
+        self::assertStringNotContainsString('80.00%', $tester->getDisplay());
+    }
 }

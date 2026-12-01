@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
+use Sebb\QualityNotes\Config\ProjectConfigLoader;
 use Sebb\QualityNotes\Diff\QualityComparator;
-use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
-use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\GitLabCodeQualityFormatter;
@@ -38,6 +37,7 @@ final readonly class CompareCommand
         private ReportFileWriter $fileWriter,
         private SnapshotAssembler $snapshotAssembler,
         private GitNotesStorageFactoryInterface $storageFactory,
+        private ProjectConfigLoader $configLoader,
     ) {
     }
 
@@ -51,15 +51,17 @@ final readonly class CompareCommand
         #[Option(description: 'PHP source file or directory to analyze for complexity and type coverage (repeatable)')]
         array $source = [],
         #[Option(description: 'Base branch or commit reference to compare against', shortcut: 'b')]
-        string $base = 'origin/main',
+        ?string $base = null,
         #[Option(description: 'Baseline resolution strategy: "merge-base" or "direct"', shortcut: 's')]
-        BaselineResolutionStrategy $strategy = BaselineResolutionStrategy::MergeBase,
+        ?BaselineResolutionStrategy $strategy = null,
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
+        #[Option(description: 'Path to a quality-notes JSON configuration file')]
+        ?string $config = null,
         #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
-        string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
+        ?string $ref = null,
         #[Option(description: 'Git remote name for fetching notes')]
-        string $remote = 'origin',
+        ?string $remote = null,
         #[Option(description: 'Fetch quality notes from the remote before comparing')]
         bool $fetch = true,
         #[Option(description: 'Output format: "console", "markdown", or "json"', shortcut: 'f')]
@@ -85,20 +87,28 @@ final readonly class CompareCommand
     ): int {
         $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
-        $gates = new QualityGates(
-            failUnder: $failUnder,
-            maxDrop: $maxDrop,
-            maxCrap: $maxCrap,
-            maxCognitiveComplexity: $maxCognitiveComplexity,
-            maxComplexityIncrease: $maxComplexityIncrease,
-            minTypeCoverage: $minTypeCoverage,
-            maxTypeCoverageDrop: $maxTypeCoverageDrop,
-            newFileCoverageThreshold: $newFileCoverageThreshold,
-        );
 
         try {
-            $gates->validate($clover !== null, $source !== []);
-            $snapshot = $this->snapshotAssembler->collect($clover, $source, $effectiveWorkspace);
+            $projectConfig = $this->configLoader->load($config, $effectiveWorkspace);
+            $effectiveClover = $projectConfig->resolveClover($clover);
+            $effectiveSource = $projectConfig->resolveSource($source);
+            $effectiveRemote = $projectConfig->resolveRemote($remote);
+            $effectiveBase = $projectConfig->resolveCompareBase($base, $effectiveRemote);
+            $effectiveStrategy = $projectConfig->resolveStrategy($strategy);
+            $effectiveRef = $projectConfig->resolveRef($ref);
+            $effectiveGitlabCodequality = $projectConfig->resolveGitlabCodequality($gitlabCodequality);
+            $gates = $projectConfig->resolveGates(
+                failUnder: $failUnder,
+                maxDrop: $maxDrop,
+                maxCrap: $maxCrap,
+                maxCognitiveComplexity: $maxCognitiveComplexity,
+                maxComplexityIncrease: $maxComplexityIncrease,
+                minTypeCoverage: $minTypeCoverage,
+                maxTypeCoverageDrop: $maxTypeCoverageDrop,
+                newFileCoverageThreshold: $newFileCoverageThreshold,
+            );
+            $gates->validate($effectiveClover !== null, $effectiveSource !== []);
+            $snapshot = $this->snapshotAssembler->collect($effectiveClover, $effectiveSource, $effectiveWorkspace);
         } catch (Throwable $e) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
@@ -109,10 +119,10 @@ final readonly class CompareCommand
 
         try {
             if ($fetch) {
-                $storage->fetchNotes($ref, $remote);
+                $storage->fetchNotes($effectiveRef, $effectiveRemote);
             }
 
-            $qualityDiff = $this->comparator->compare($snapshot, $storage, $base, $strategy, $ref);
+            $qualityDiff = $this->comparator->compare($snapshot, $storage, $effectiveBase, $effectiveStrategy, $effectiveRef);
         } catch (Throwable $e) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
@@ -127,11 +137,11 @@ final readonly class CompareCommand
             ReportFormat::Json => $output->write($this->jsonFormatter->format($qualityDiff)),
         };
 
-        if ($gitlabCodequality !== null) {
+        if ($effectiveGitlabCodequality !== null) {
             try {
                 $report = $this->gitLabCodeQualityFormatter->format($qualityDiff, $effectiveNewFileCoverageThreshold);
                 $this->fileWriter->write(
-                    $gitlabCodequality,
+                    $effectiveGitlabCodequality,
                     $report->json,
                     'GitLab Code Quality report',
                 );

@@ -100,6 +100,7 @@ In the default `auto` mode, the action:
 | `mode` | `auto` | `auto`, `compare`, or `record` |
 | `clover-file` | `''` | Path to the Clover XML coverage report (optional) |
 | `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
+| `config` | `''` | Path to a `quality-notes.json` configuration file (optional) |
 | `base-branch` | `''` | Base branch name override (auto-detected from PR base or repository default branch) |
 | `strategy` | `merge-base` | Baseline lookup strategy: `merge-base` or `direct` |
 | `fail-under` | `''` | Minimum required overall coverage percentage |
@@ -115,6 +116,33 @@ In the default `auto` mode, the action:
 | `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
 | `pr-comment` | `false` | Post or update a sticky quality report comment on pull requests (`true` or `false`) |
 | `github-token` | `${{ github.token }}` | GitHub token used to post or update pull request comments |
+
+## Configuration File (`quality-notes.json`)
+
+Place an optional `quality-notes.json` file at your project root (or pass `--config=PATH` to `record`, `compare`, `ci`, `history`, or `backfill`) so local and CI runs share the same collector paths, Git settings, and quality gates. Explicit CLI flags always take precedence over values in the configuration file.
+
+```json
+{
+  "clover": "coverage.xml",
+  "source": ["src"],
+  "base-branch": "main",
+  "strategy": "merge-base",
+  "ref": "quality",
+  "remote": "origin",
+  "gitlab-codequality": "gl-code-quality-report.json",
+  "markdown-out": "quality-report.md",
+  "gates": {
+    "fail-under": 80,
+    "max-drop": 0,
+    "max-crap": 30,
+    "max-cognitive-complexity": 15,
+    "max-complexity-increase": 0,
+    "min-type-coverage": 95,
+    "max-type-coverage-drop": 0,
+    "new-file-coverage-threshold": 70
+  }
+}
+```
 
 ## CLI Usage
 

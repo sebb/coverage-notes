@@ -11,6 +11,7 @@ use Sebb\QualityNotes\Ci\CiMode;
 use Sebb\QualityNotes\Ci\CiProvider;
 use Sebb\QualityNotes\Ci\CommentAction;
 use Sebb\QualityNotes\Ci\CommentPublisherInterface;
+use Sebb\QualityNotes\Config\ProjectConfigLoader;
 use Sebb\QualityNotes\Diff\QualityComparator;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\QualityGates;
@@ -53,6 +54,7 @@ final readonly class CiCommand
         private ServiceProviderInterface $commentPublishers,
         private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter,
         private ReportFileWriter $fileWriter,
+        private ProjectConfigLoader $configLoader,
     ) {
     }
 
@@ -72,13 +74,15 @@ final readonly class CiCommand
         #[Option(description: 'Base branch name to compare against and record on in auto mode', shortcut: 'b')]
         ?string $baseBranch = null,
         #[Option(description: 'Baseline resolution strategy: "merge-base" or "direct"', shortcut: 's')]
-        BaselineResolutionStrategy $strategy = BaselineResolutionStrategy::MergeBase,
+        ?BaselineResolutionStrategy $strategy = null,
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
+        #[Option(description: 'Path to a quality-notes JSON configuration file')]
+        ?string $config = null,
         #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
-        string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
+        ?string $ref = null,
         #[Option(description: 'Git remote name for fetching and pushing notes')]
-        string $remote = 'origin',
+        ?string $remote = null,
         #[Option(description: 'Fetch base branch and quality notes from the remote before comparing/recording')]
         bool $fetch = true,
         #[Option(description: 'Push recorded quality notes back to the remote repository', shortcut: 'p')]
@@ -108,37 +112,45 @@ final readonly class CiCommand
     ): int {
         $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
-        $context = $this->contextResolver->resolve($provider, $baseBranch, remote: $remote);
-        $gates = new QualityGates(
-            failUnder: $failUnder,
-            maxDrop: $maxDrop,
-            maxCrap: $maxCrap,
-            maxCognitiveComplexity: $maxCognitiveComplexity,
-            maxComplexityIncrease: $maxComplexityIncrease,
-            minTypeCoverage: $minTypeCoverage,
-            maxTypeCoverageDrop: $maxTypeCoverageDrop,
-            newFileCoverageThreshold: $newFileCoverageThreshold,
-        );
-
         $shouldCompare = $mode === CiMode::Auto || $mode === CiMode::Compare;
-        $shouldRecord = $mode === CiMode::Record || ($mode === CiMode::Auto && $context->isDefaultBranchPush);
 
         try {
             if (!$shouldCompare && $gitlabCodequality !== null) {
                 throw new InvalidArgumentException('--gitlab-codequality cannot be used with --mode=record.');
             }
+            $projectConfig = $this->configLoader->load($config, $effectiveWorkspace);
+            $effectiveClover = $projectConfig->resolveClover($clover);
+            $effectiveSource = $projectConfig->resolveSource($source);
+            $effectiveRemote = $projectConfig->resolveRemote($remote);
+            $effectiveBaseBranch = $projectConfig->resolveBaseBranch($baseBranch);
+            $effectiveStrategy = $projectConfig->resolveStrategy($strategy);
+            $effectiveRef = $projectConfig->resolveRef($ref);
+            $effectiveMarkdownOut = $projectConfig->resolveMarkdownOut($markdownOut);
+            $effectiveGitlabCodequality = $projectConfig->resolveGitlabCodequality($gitlabCodequality);
+            $gates = $projectConfig->resolveGates(
+                failUnder: $failUnder,
+                maxDrop: $maxDrop,
+                maxCrap: $maxCrap,
+                maxCognitiveComplexity: $maxCognitiveComplexity,
+                maxComplexityIncrease: $maxComplexityIncrease,
+                minTypeCoverage: $minTypeCoverage,
+                maxTypeCoverageDrop: $maxTypeCoverageDrop,
+                newFileCoverageThreshold: $newFileCoverageThreshold,
+            );
             if ($shouldCompare) {
-                $gates->validate($clover !== null, $source !== []);
+                $gates->validate($effectiveClover !== null, $effectiveSource !== []);
             }
-            $snapshot = $this->snapshotAssembler->collect($clover, $source, $effectiveWorkspace);
+            $snapshot = $this->snapshotAssembler->collect($effectiveClover, $effectiveSource, $effectiveWorkspace);
         } catch (Throwable $e) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
             return Command::FAILURE;
         }
 
+        $context = $this->contextResolver->resolve($provider, $effectiveBaseBranch, remote: $effectiveRemote);
+        $shouldRecord = $mode === CiMode::Record || ($mode === CiMode::Auto && $context->isDefaultBranchPush);
         $storage = $this->storageFactory->create($effectiveWorkspace);
-        $remoteAuth = $context->buildGitRemoteAuth($storage->getRemoteUrl($remote));
+        $remoteAuth = $context->buildGitRemoteAuth($storage->getRemoteUrl($effectiveRemote));
 
         try {
             if ($shouldCompare) {
@@ -147,14 +159,14 @@ final readonly class CiCommand
                     $storage,
                     $context,
                     $gates,
-                    $strategy,
-                    $ref,
-                    $remote,
+                    $effectiveStrategy,
+                    $effectiveRef,
+                    $effectiveRemote,
                     $fetch,
                     $remoteAuth,
                     $comment,
-                    $markdownOut,
-                    $gitlabCodequality,
+                    $effectiveMarkdownOut,
+                    $effectiveGitlabCodequality,
                     $output,
                     $errorOutput,
                 );
@@ -169,8 +181,8 @@ final readonly class CiCommand
                     $snapshot,
                     $storage,
                     $context,
-                    $ref,
-                    $remote,
+                    $effectiveRef,
+                    $effectiveRemote,
                     $fetch && !$shouldCompare,
                     $push,
                     $remoteAuth,

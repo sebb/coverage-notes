@@ -19,6 +19,10 @@ inputs:
     description: 'PHP source files or directories for complexity and type coverage analysis (comma- or newline-separated)'
     required: false
     default: ''
+  config:
+    description: 'Path to a quality-notes JSON configuration file (optional)'
+    required: false
+    default: ''
   base-branch:
     description: 'Base branch name override (defaults to pull request target or repository default branch)'
     required: false
@@ -101,6 +105,7 @@ runs:
         MODE: ${{ inputs.mode }}
         CLOVER_FILE: ${{ inputs.clover-file }}
         SOURCE_INPUT: ${{ inputs.source }}
+        CONFIG_FILE: ${{ inputs.config }}
         BASE_BRANCH: ${{ inputs.base-branch }}
         STRATEGY: ${{ inputs.strategy }}
         NOTES_REF: ${{ inputs.ref }}
@@ -132,6 +137,10 @@ runs:
 
         if [ -n "$CLOVER_FILE" ]; then
           ARGS+=(--clover="$CLOVER_FILE")
+        fi
+
+        if [ -n "$CONFIG_FILE" ]; then
+          ARGS+=(--config="$CONFIG_FILE")
         fi
 
         if [ -n "$SOURCE_INPUT" ]; then

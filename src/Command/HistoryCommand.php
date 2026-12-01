@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
-use InvalidArgumentException;
+use Sebb\QualityNotes\Config\ProjectConfigLoader;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
@@ -27,6 +27,7 @@ final readonly class HistoryCommand
 {
     public function __construct(
         private GitNotesStorageFactoryInterface $storageFactory,
+        private ProjectConfigLoader $configLoader,
     ) {
     }
 
@@ -38,29 +39,28 @@ final readonly class HistoryCommand
         ?int $limit = null,
         #[Option(description: 'Branch or commit reference to inspect (defaults to "HEAD"; cannot be combined with the range argument)', shortcut: 'b')]
         ?string $branch = null,
+        #[Option(description: 'Path to a quality-notes JSON configuration file')]
+        ?string $config = null,
         #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
-        string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
+        ?string $ref = null,
         #[Option(description: 'Git remote name for fetching notes')]
-        string $remote = 'origin',
+        ?string $remote = null,
         #[Option(description: 'Fetch quality notes from the remote before inspecting history')]
         bool $fetch = true,
     ): int {
-        try {
-            $target = HistoryTarget::resolve($range, $branch, $limit);
-        } catch (InvalidArgumentException $e) {
-            $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
-
-            return Command::FAILURE;
-        }
-
         $storage = $this->storageFactory->create();
 
         try {
+            $target = HistoryTarget::resolve($range, $branch, $limit);
+            $projectConfig = $this->configLoader->load($config, $storage->getRepositoryRoot());
+            $effectiveRef = $projectConfig->resolveRef($ref);
+            $effectiveRemote = $projectConfig->resolveRemote($remote);
+
             if ($fetch) {
-                $storage->fetchNotes($ref, $remote);
+                $storage->fetchNotes($effectiveRef, $effectiveRemote);
             }
 
-            $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref);
+            $entries = $storage->getHistory($target->limit, $target->revisionRange, $effectiveRef);
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
@@ -90,7 +90,7 @@ final readonly class HistoryCommand
                 $hasTypes,
                 $entriesBySha,
                 $storage,
-                $ref,
+                $effectiveRef,
                 $externalBaselineCache,
             ));
         }

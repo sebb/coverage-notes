@@ -274,6 +274,65 @@ final class CiCommandTest extends TestCase
         self::assertStringContainsString('Warning: Skipped 1 GitLab Code Quality finding(s) with non-repository-relative paths', $ciTester->getErrorOutput());
     }
 
+    public function testCiUsesProjectConfigFileAndAllowsRecordModeWhenConfigHasReportOutputs(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Add Sample']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/coverage.xml';
+        file_put_contents($baseClover, $this->buildCloverXml(100, 90));
+
+        $configFile = $this->git->rootDir . '/ci-config.json';
+        file_put_contents($configFile, json_encode([
+            'clover' => $baseClover,
+            'source' => [$this->git->repoDir . '/Sample.php'],
+            'base-branch' => 'main',
+            'gitlab-codequality' => $this->git->rootDir . '/ci-artifacts/gl.json',
+            'markdown-out' => $this->git->rootDir . '/ci-artifacts/report.md',
+            'gates' => [
+                'max-drop' => 0,
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
+
+        // --mode=record works even when config defines gitlab-codequality / markdown-out / gates
+        self::assertSame(Command::SUCCESS, $ciTester->execute([
+            '--config' => $configFile,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'record',
+            '--no-fetch' => true,
+            '--push' => true,
+        ]));
+
+        $this->git->runGit(['checkout', '-b', 'feat/ci-config']);
+        file_put_contents($baseClover, $this->buildCloverXml(100, 80));
+
+        // Compare mode reads config gates + report paths
+        $failExit = $ciTester->execute([
+            '--config' => $configFile,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $failExit);
+        self::assertFileExists($this->git->rootDir . '/ci-artifacts/gl.json');
+        self::assertFileExists($this->git->rootDir . '/ci-artifacts/report.md');
+
+        // CLI --max-drop overrides config
+        $passExit = $ciTester->execute([
+            '--config' => $configFile,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+            '--max-drop' => '20',
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::SUCCESS, $passExit);
+    }
+
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void
     {
         file_put_contents($this->git->repoDir . '/file.txt', "v1\n");

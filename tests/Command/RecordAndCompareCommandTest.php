@@ -759,6 +759,73 @@ PHP);
         self::assertStringContainsString('Warning: Skipped 1 GitLab Code Quality finding(s) with non-repository-relative paths', $compareTester->getErrorOutput());
     }
 
+    public function testRecordAndCompareUseProjectConfigWithCliPrecedence(): void
+    {
+        mkdir($this->git->repoDir . '/src', 0777, true);
+        $sourceFile = $this->git->repoDir . '/src/DemoService.php';
+        file_put_contents($sourceFile, "<?php\nnamespace App\\Service;\nfinal class DemoService {}\n");
+        $this->git->runGit(['add', 'src/DemoService.php']);
+        $this->git->runGit(['commit', '-m', 'Add DemoService']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/build/base.xml';
+        mkdir($this->git->repoDir . '/build', 0777, true);
+        file_put_contents($baseClover, $this->buildCloverXml(20, 18));
+
+        file_put_contents($this->git->repoDir . '/quality-notes.json', json_encode([
+            'clover' => 'build/base.xml',
+            'source' => ['src'],
+            'ref' => 'team-quality',
+            'base-branch' => 'main',
+            'strategy' => 'merge-base',
+            'gitlab-codequality' => 'build/gl-report.json',
+            'gates' => [
+                'max-drop' => 0,
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
+        self::assertSame(Command::SUCCESS, $recordTester->execute([
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+        ]));
+        self::assertNotNull($storage->readNote('HEAD', 'team-quality'));
+
+        $this->git->runGit(['checkout', '-b', 'feat/config-test']);
+        $headClover = $this->git->repoDir . '/build/head.xml';
+        file_put_contents($headClover, $this->buildCloverXml(20, 10));
+
+        // Discovered quality-notes.json enforces max-drop=0 and writes gitlab-codequality
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
+        $failExit = $compareTester->execute([
+            '--clover' => $headClover,
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $failExit);
+        self::assertStringContainsString('exceeds the maximum allowed drop of 0.00%', $compareTester->getErrorOutput());
+        self::assertFileExists($this->git->repoDir . '/build/gl-report.json');
+
+        // CLI --max-drop overrides config gates.max-drop
+        $passExit = $compareTester->execute([
+            '--clover' => $headClover,
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--max-drop' => '50',
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::SUCCESS, $passExit);
+
+        // Invalid explicit --config fails cleanly
+        $badConfigExit = $compareTester->execute([
+            '--config' => 'nonexistent.json',
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $badConfigExit);
+        self::assertStringContainsString('does not exist or is not readable', $compareTester->getErrorOutput());
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML
