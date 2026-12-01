@@ -46,6 +46,30 @@ final readonly class QualitySnapshot
             && $this->extra === [];
     }
 
+    #[Ignore]
+    public function formatSummary(): string
+    {
+        $details = [];
+
+        if ($this->coverage !== null) {
+            $project = $this->coverage->project;
+            $details[] = sprintf('coverage %.2f%% (%d/%d statements)', $project->percentage, $project->covered, $project->statements);
+        }
+
+        if ($this->complexity !== null && $this->types !== null) {
+            $details[] = sprintf(
+                'cognitive max %d / avg %.2f, types %.2f%% (%d/%d)',
+                $this->complexity->project->cognitive->max,
+                $this->complexity->project->cognitive->avg,
+                $this->types->project->percentage,
+                $this->types->project->typed,
+                $this->types->project->total,
+            );
+        }
+
+        return implode('; ', $details);
+    }
+
     public function merge(self $incoming): self
     {
         if (

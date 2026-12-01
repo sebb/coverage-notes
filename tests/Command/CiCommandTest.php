@@ -1,0 +1,597 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Sebb\QualityNotes\Tests\Command;
+
+use ArrayObject;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Sebb\QualityNotes\Ci\CiContext;
+use Sebb\QualityNotes\Ci\CiContextResolver;
+use Sebb\QualityNotes\Ci\CiHttpClient;
+use Sebb\QualityNotes\Ci\CommentAction;
+use Sebb\QualityNotes\Ci\CommentPublisherInterface;
+use Sebb\QualityNotes\Ci\GitHubCommentPublisher;
+use Sebb\QualityNotes\Ci\GitLabCommentPublisher;
+use Sebb\QualityNotes\Command\CiCommand;
+use Sebb\QualityNotes\Command\RecordCommand;
+use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitRemoteAuth;
+use Sebb\QualityNotes\Tests\Support\GitRepository;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+final class CiCommandTest extends TestCase
+{
+    private GitRepository $git;
+
+    /** @var array<string, string|false> */
+    private array $savedEnv = [];
+
+    protected function setUp(): void
+    {
+        $this->git = GitRepository::create('quality-notes-ci-command', withRemote: true);
+        $this->setEnv([
+            'GITLAB_CI' => null,
+            'CI_DEFAULT_BRANCH' => null,
+            'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => null,
+            'CI_MERGE_REQUEST_IID' => null,
+            'CI_COMMIT_BRANCH' => null,
+            'CI_API_V4_URL' => null,
+            'CI_PROJECT_ID' => null,
+            'CI_PROJECT_URL' => null,
+            'CI_SERVER_HOST' => null,
+            'CI_PROJECT_PATH' => null,
+            'CI_JOB_URL' => null,
+            'CI_JOB_TOKEN' => null,
+            'GITLAB_TOKEN' => null,
+            'GITHUB_ACTIONS' => null,
+            'GITHUB_BASE_REF' => null,
+            'GITHUB_EVENT_NAME' => null,
+            'GITHUB_REF_NAME' => null,
+            'GITHUB_EVENT_PATH' => null,
+            'GITHUB_PR_NUMBER' => null,
+            'GITHUB_REF' => null,
+            'GITHUB_REPOSITORY' => null,
+            'GITHUB_API_URL' => null,
+            'GITHUB_SERVER_URL' => null,
+            'GITHUB_RUN_ID' => null,
+            'GITHUB_STEP_SUMMARY' => null,
+            'GH_TOKEN' => null,
+            'GITHUB_TOKEN' => null,
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->savedEnv as $key => $value) {
+            if ($value === false) {
+                putenv($key);
+                unset($_ENV[$key]);
+            } else {
+                putenv(sprintf('%s=%s', $key, $value));
+                $_ENV[$key] = $value;
+            }
+        }
+        $this->savedEnv = [];
+
+        $this->git->cleanup();
+    }
+
+    public function testGitLabMergeRequestAutoFetchesBaseBranchAndPostsStickyComment(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\ndeclare(strict_types=1);\nfinal class Sample { public function run(): int { return 1; } }\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/base-coverage.xml';
+        file_put_contents($baseClover, $this->buildCloverXml(100, 80));
+
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        self::assertSame(Command::SUCCESS, $recordTester->execute([
+            '--clover' => $baseClover,
+            '--source' => [$this->git->repoDir . '/Sample.php'],
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        // Simulate a shallow/branch-only GitLab MR checkout in a separate clone
+        $mrClone = $this->git->createClone('mr-clone');
+        $this->git->runGit(['checkout', 'main'], $mrClone);
+        $this->git->runGit(['checkout', '-b', 'feat/mr-change'], $mrClone);
+        file_put_contents($mrClone . '/Sample.php', "<?php\ndeclare(strict_types=1);\nfinal class Sample { public function run(): int { return 2; } }\n");
+        $this->git->runGit(['add', 'Sample.php'], $mrClone);
+        $this->git->runGit(['commit', '-m', 'MR change'], $mrClone);
+        $this->git->runGit(['update-ref', '-d', 'refs/remotes/origin/main'], $mrClone);
+        $this->git->runGit(['update-ref', '-d', 'refs/notes/quality'], $mrClone);
+
+        $mrClover = $mrClone . '/coverage.xml';
+        file_put_contents($mrClover, $this->buildCloverXml(100, 85));
+
+        $calls = $this->newCallLog();
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"id":17}', ['http_code' => 200]),
+            new MockResponse('[]', ['http_code' => 200]),
+            new MockResponse('{"id":501}', ['http_code' => 201]),
+        ], $calls);
+
+        $this->setEnv([
+            'GITLAB_CI' => 'true',
+            'CI_DEFAULT_BRANCH' => 'main',
+            'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => 'main',
+            'CI_MERGE_REQUEST_IID' => '15',
+            'CI_COMMIT_BRANCH' => 'feat/mr-change',
+            'CI_API_V4_URL' => 'https://gitlab.example.com/api/v4',
+            'CI_PROJECT_ID' => '42',
+            'GITLAB_TOKEN' => 'glpat-mr-token',
+        ]);
+
+        $ciStorage = new GitNotesStorage($mrClone);
+        $ciTester = new CommandTester(new CiCommand(
+            storage: $ciStorage,
+            gitLabCommentPublisher: new GitLabCommentPublisher($http),
+        ));
+
+        $exitCode = $ciTester->execute([
+            '--clover' => $mrClover,
+            '--source' => [$mrClone . '/Sample.php'],
+            '--workspace' => $mrClone,
+            '--comment' => true,
+            '--max-drop' => '0',
+        ]);
+
+        $output = $ciTester->getDisplay();
+        self::assertSame(Command::SUCCESS, $exitCode, $output);
+        self::assertStringContainsString('Test Coverage:', $output);
+        self::assertStringContainsString('85.00%', $output);
+        self::assertStringContainsString('Posted MR #15 quality comment.', $output);
+        self::assertStringNotContainsString('Recorded quality note on commit', $output);
+        self::assertNull($ciStorage->readNote('HEAD'));
+        self::assertCount(3, $calls);
+    }
+
+    public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void
+    {
+        file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'First commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $clover1 = $this->git->repoDir . '/cov1.xml';
+        file_put_contents($clover1, $this->buildCloverXml(100, 80));
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $recordTester = new CommandTester(new RecordCommand(storage: $storage));
+        self::assertSame(Command::SUCCESS, $recordTester->execute([
+            '--clover' => $clover1,
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        // Push a second commit from another clone and test in a clone with NO git author configured
+        file_put_contents($this->git->repoDir . '/file.txt', "v2\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'Second commit']);
+        $this->git->runGit(['push', 'origin', 'main']);
+
+        $ciClone = $this->git->createClone('ci-clone');
+        $this->git->runGit(['checkout', 'main'], $ciClone);
+        $this->git->runGit(['config', '--unset', 'user.name'], $ciClone);
+        $this->git->runGit(['config', '--unset', 'user.email'], $ciClone);
+
+        $clover2 = $ciClone . '/cov2.xml';
+        file_put_contents($clover2, $this->buildCloverXml(100, 84));
+
+        $this->setEnv([
+            'GITLAB_CI' => 'true',
+            'CI_DEFAULT_BRANCH' => 'main',
+            'CI_COMMIT_BRANCH' => 'main',
+            'CI_MERGE_REQUEST_IID' => null,
+            'CI_JOB_TOKEN' => 'job-token-123',
+            'GIT_CONFIG_GLOBAL' => '/dev/null',
+            'GIT_CONFIG_SYSTEM' => '/dev/null',
+        ]);
+
+        $ciStorage = new GitNotesStorage($ciClone);
+        $ciTester = new CommandTester(new CiCommand(storage: $ciStorage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $clover2,
+            '--workspace' => $ciClone,
+            '--max-drop' => '0',
+        ]);
+
+        $output = $ciTester->getDisplay();
+        self::assertSame(Command::SUCCESS, $exitCode, $output);
+        self::assertStringContainsString('Recorded quality note on commit', $output);
+        self::assertStringContainsString('Pushed refs/notes/quality to origin.', $output);
+
+        // Ensure .git/config in ciClone was NOT mutated
+        $localConfig = file_get_contents($ciClone . '/.git/config');
+        self::assertIsString($localConfig);
+        self::assertStringNotContainsString('gitlab-ci', $localConfig);
+
+        // Verify pushed note is visible on remote via fresh storage fetch
+        $storage->fetchNotes();
+        $recorded = $storage->readNote('HEAD');
+        self::assertNotNull($recorded);
+        self::assertNotNull($recorded->coverage);
+        self::assertSame(84.0, $recorded->coverage->project->percentage);
+    }
+
+    public function testGateFailurePreventsRecordingAndOutputsError(): void
+    {
+        file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'Base commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $clover1 = $this->git->repoDir . '/cov1.xml';
+        file_put_contents($clover1, $this->buildCloverXml(100, 90));
+        $storage = new GitNotesStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, (new CommandTester(new RecordCommand(storage: $storage)))->execute([
+            '--clover' => $clover1,
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        file_put_contents($this->git->repoDir . '/file.txt', "v2\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'Regression commit']);
+        $this->git->runGit(['push', 'origin', 'main']);
+
+        $clover2 = $this->git->repoDir . '/cov2.xml';
+        file_put_contents($clover2, $this->buildCloverXml(100, 70));
+
+        $this->setEnv([
+            'GITLAB_CI' => 'true',
+            'CI_DEFAULT_BRANCH' => 'main',
+            'CI_COMMIT_BRANCH' => 'main',
+            'CI_MERGE_REQUEST_IID' => null,
+        ]);
+
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitCode = $ciTester->execute([
+            '--clover' => $clover2,
+            '--workspace' => $this->git->repoDir,
+            '--max-drop' => '0',
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        self::assertStringContainsString('Coverage dropped by 20.00%', $ciTester->getErrorOutput());
+        self::assertNull($storage->readNote('HEAD'));
+    }
+
+    public function testGitHubPullRequestWritesMarkdownStepSummaryAndUpdatesComment(): void
+    {
+        file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'Base commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $this->git->runGit(['checkout', '-b', 'feat/gh-pr']);
+        file_put_contents($this->git->repoDir . '/file.txt', "v2\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'PR commit']);
+
+        $clover = $this->git->repoDir . '/cov.xml';
+        file_put_contents($clover, $this->buildCloverXml(100, 88));
+        $stepSummary = $this->git->rootDir . '/summary/step-summary.md';
+        $markdownOut = $this->git->rootDir . '/reports/quality.md';
+
+        $calls = $this->newCallLog();
+        $http = $this->createFakeCiHttpClient([
+            new MockResponse('{"login":"github-actions[bot]"}', ['http_code' => 200]),
+            new MockResponse(json_encode([
+                ['id' => 301, 'user' => ['login' => 'github-actions[bot]', 'type' => 'Bot'], 'body' => CommentPublisherInterface::MARKER . "\nold"],
+            ], JSON_THROW_ON_ERROR), ['http_code' => 200]),
+            new MockResponse('{"id":301}', ['http_code' => 200]),
+        ], $calls);
+
+        $this->setEnv([
+            'GITHUB_ACTIONS' => 'true',
+            'GITHUB_BASE_REF' => 'main',
+            'GITHUB_PR_NUMBER' => '19',
+            'GITHUB_REPOSITORY' => 'sebb/quality-notes',
+            'GITHUB_STEP_SUMMARY' => $stepSummary,
+            'GH_TOKEN' => 'ghp-token',
+        ]);
+
+        $storage = new GitNotesStorage($this->git->repoDir);
+        $ciTester = new CommandTester(new CiCommand(
+            storage: $storage,
+            gitHubCommentPublisher: new GitHubCommentPublisher($http),
+        ));
+
+        $exitCode = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--comment' => true,
+            '--markdown-out' => $markdownOut,
+        ]);
+
+        $output = $ciTester->getDisplay();
+        self::assertSame(Command::SUCCESS, $exitCode, $output);
+        self::assertStringContainsString('Updated PR #19 quality comment.', $output);
+        self::assertFileExists($markdownOut);
+        self::assertFileExists($stepSummary);
+        self::assertStringContainsString('Test Coverage: 88.00%', (string) file_get_contents($markdownOut));
+        self::assertStringContainsString('Test Coverage: 88.00%', (string) file_get_contents($stepSummary));
+    }
+
+    public function testCommentFailuresEmitNonFatalWarningsOnGitLabAndGitHub(): void
+    {
+        file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'Base commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $clover = $this->git->repoDir . '/cov.xml';
+        file_put_contents($clover, $this->buildCloverXml(100, 88));
+        $storage = new GitNotesStorage($this->git->repoDir);
+
+        // GitLab missing token -> <comment>Warning: ...</comment>
+        $this->setEnv([
+            'GITLAB_CI' => 'true',
+            'CI_DEFAULT_BRANCH' => 'main',
+            'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => 'main',
+            'CI_MERGE_REQUEST_IID' => '21',
+            'CI_API_V4_URL' => 'https://gitlab.example.com/api/v4',
+            'CI_PROJECT_ID' => '42',
+            'GITLAB_TOKEN' => null,
+        ]);
+
+        $gitLabTester = new CommandTester(new CiCommand(storage: $storage));
+        $exitGitLab = $gitLabTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--comment' => true,
+            '--no-fetch' => true,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitGitLab);
+        self::assertStringContainsString('Warning: Missing GITLAB_TOKEN', $gitLabTester->getErrorOutput());
+
+        // GitHub publisher exception -> ::warning::...
+        $failingPublisher = new class implements CommentPublisherInterface {
+            public function publish(CiContext $context, string $markdownReport): CommentAction
+            {
+                throw new RuntimeException('API unavailable');
+            }
+        };
+
+        $this->setEnv([
+            'GITLAB_CI' => null,
+            'GITHUB_ACTIONS' => 'true',
+            'GITHUB_BASE_REF' => 'main',
+            'GITHUB_PR_NUMBER' => '22',
+            'GITHUB_REPOSITORY' => 'sebb/quality-notes',
+            'GH_TOKEN' => 'ghp-token',
+        ]);
+
+        $gitHubTester = new CommandTester(new CiCommand(
+            storage: $storage,
+            gitHubCommentPublisher: $failingPublisher,
+        ));
+        $exitGitHub = $gitHubTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--comment' => true,
+            '--no-fetch' => true,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitGitHub);
+        self::assertStringContainsString('::warning::API unavailable', $gitHubTester->getErrorOutput());
+
+        // Generic provider with --comment -> warning
+        $this->setEnv([
+            'GITHUB_ACTIONS' => null,
+        ]);
+        $genericTester = new CommandTester(new CiCommand(
+            contextResolver: new CiContextResolver(),
+            storage: $storage,
+        ));
+        // Generic has pullRequestId null so skipped silently; test explicit validation failure instead
+        $invalidExit = $genericTester->execute([
+            '--workspace' => $this->git->repoDir,
+            '--max-drop' => '0',
+            '--source' => [$this->git->repoDir],
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $invalidExit);
+        self::assertStringContainsString('require --clover', $genericTester->getErrorOutput());
+    }
+
+    public function testRecordOnlyAndCompareOnlyModesAndSecretRedaction(): void
+    {
+        file_put_contents($this->git->repoDir . '/file.txt', "v1\n");
+        $this->git->runGit(['add', 'file.txt']);
+        $this->git->runGit(['commit', '-m', 'Base commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $clover = $this->git->repoDir . '/cov.xml';
+        file_put_contents($clover, $this->buildCloverXml(100, 91));
+        $storage = new GitNotesStorage($this->git->repoDir);
+
+        $ciTester = new CommandTester(new CiCommand(storage: $storage));
+
+        // --mode=record --no-push (with default --fetch) skips gate validation for compare-only flags
+        $recordExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'record',
+            '--no-push' => true,
+            '--max-cognitive-complexity' => '10',
+        ]);
+        self::assertSame(Command::SUCCESS, $recordExit);
+        self::assertStringContainsString('Recorded quality note on commit', $ciTester->getDisplay());
+        self::assertStringNotContainsString('Pushed refs/notes/quality', $ciTester->getDisplay());
+
+        // --base-branch=refs/heads/main normalizes full ref and resolves baseline
+        $fullRefExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--provider' => 'generic',
+            '--base-branch' => 'refs/heads/main',
+            '--max-drop' => '0',
+        ]);
+        self::assertSame(Command::SUCCESS, $fullRefExit);
+        self::assertStringContainsString('Test Coverage:', $ciTester->getDisplay());
+
+        // Missing base branch MUST fail instead of silently disabling drop gates
+        $missingBaseExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--provider' => 'generic',
+            '--base-branch' => 'does-not-exist',
+            '--max-drop' => '0',
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $missingBaseExit);
+        self::assertStringContainsString('Failed to fetch base branch "does-not-exist"', $ciTester->getErrorOutput());
+
+        // --mode=compare with unreachable step summary emits non-fatal warning
+        $this->setEnv([
+            'GITHUB_ACTIONS' => 'true',
+            'GITHUB_BASE_REF' => 'main',
+            'GITHUB_STEP_SUMMARY' => $this->git->repoDir,
+        ]);
+        $compareExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::SUCCESS, $compareExit);
+        self::assertStringContainsString('Test Coverage:', $ciTester->getDisplay());
+        self::assertStringContainsString('::warning::Failed to append quality report to step summary', $ciTester->getErrorOutput());
+        self::assertStringNotContainsString('Recorded quality note on commit', $ciTester->getDisplay());
+
+        // --markdown-out pointing under an existing regular file fails cleanly
+        $blockingFile = $this->git->rootDir . '/not-a-dir';
+        file_put_contents($blockingFile, 'x');
+        $badMarkdownExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+            '--markdown-out' => $blockingFile . '/sub/report.md',
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $badMarkdownExit);
+        self::assertStringContainsString('Failed to create directory', $ciTester->getErrorOutput());
+
+        // --markdown-out pointing to an existing directory fails on file_put_contents
+        $dirWriteExit = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+            '--markdown-out' => $this->git->rootDir,
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::FAILURE, $dirWriteExit);
+        self::assertStringContainsString('Failed to write Markdown report', $ciTester->getErrorOutput());
+
+        // GitNotesStorage remote helpers: getRemoteUrl & valid branch fetch
+        self::assertNull($storage->getRemoteUrl('nonexistent-remote'));
+        $storage->fetchBranchRef('refs/heads/main', 'origin');
+
+        // Secret redaction in GitNotesStorage::fetchBranchRef & pushNotes failures
+        $secret = 'tok+en/123';
+        $encodedSecret = rawurlencode($secret);
+        $remoteAuth = new GitRemoteAuth(
+            remoteUrl: 'https://127.0.0.1:1/' . $encodedSecret . '/repo.git',
+            authorizationHeader: 'Basic ' . base64_encode('gitlab-ci-token:' . $secret),
+            secretToRedact: $secret,
+        );
+        try {
+            $storage->fetchBranchRef('main', 'origin', $remoteAuth);
+            self::fail('Expected fetchBranchRef failure.');
+        } catch (RuntimeException $e) {
+            self::assertStringNotContainsString($secret, $e->getMessage());
+            self::assertStringNotContainsString($encodedSecret, $e->getMessage());
+            self::assertStringNotContainsString($remoteAuth->authorizationHeader, $e->getMessage());
+            self::assertStringContainsString('***', $e->getMessage());
+        }
+
+        try {
+            $storage->pushNotes('quality', 'origin', 1, null, $remoteAuth);
+            self::fail('Expected pushNotes failure.');
+        } catch (RuntimeException $e) {
+            self::assertStringNotContainsString($secret, $e->getMessage());
+            self::assertStringNotContainsString($encodedSecret, $e->getMessage());
+            self::assertStringNotContainsString($remoteAuth->authorizationHeader, $e->getMessage());
+            self::assertStringContainsString('***', $e->getMessage());
+        }
+    }
+
+    /**
+     * @param array<string, ?string> $values
+     */
+    private function setEnv(array $values): void
+    {
+        foreach ($values as $key => $value) {
+            if (!array_key_exists($key, $this->savedEnv)) {
+                $this->savedEnv[$key] = getenv($key);
+            }
+
+            if ($value === null) {
+                putenv($key);
+                unset($_ENV[$key]);
+            } else {
+                putenv(sprintf('%s=%s', $key, $value));
+                $_ENV[$key] = $value;
+            }
+        }
+    }
+
+    private function buildCloverXml(int $statements, int $covered): string
+    {
+        return sprintf(
+            '<?xml version="1.0" encoding="UTF-8"?><coverage generated="1"><project timestamp="1"><file name="%s/Sample.php"><class name="Sample" namespace="global"><metrics complexity="1" methods="1" coveredmethods="1" conditionals="0" coveredconditionals="0" statements="%d" coveredstatements="%d" elements="%d" coveredelements="%d"/></class><metrics loc="10" ncloc="10" classes="1" methods="1" coveredmethods="1" conditionals="0" coveredconditionals="0" statements="%d" coveredstatements="%d" elements="%d" coveredelements="%d"/></file><metrics files="1" loc="10" ncloc="10" classes="1" methods="1" coveredmethods="1" conditionals="0" coveredconditionals="0" statements="%d" coveredstatements="%d" elements="%d" coveredelements="%d"/></project></coverage>',
+            $this->git->repoDir,
+            $statements,
+            $covered,
+            $statements,
+            $covered,
+            $statements,
+            $covered,
+            $statements,
+            $covered,
+            $statements,
+            $covered,
+            $statements,
+            $covered,
+        );
+    }
+
+    /**
+     * @return ArrayObject<int, array{method: string, url: string, body: ?string}>
+     */
+    private function newCallLog(): ArrayObject
+    {
+        return new ArrayObject();
+    }
+
+    /**
+     * @param list<MockResponse>                                                  $responses
+     * @param ArrayObject<int, array{method: string, url: string, body: ?string}> $calls
+     */
+    private function createFakeCiHttpClient(array $responses, ArrayObject $calls): CiHttpClient
+    {
+        $queue = $responses;
+        $mock = new MockHttpClient(static function (string $method, string $url, array $options) use (&$queue, $calls): MockResponse {
+            $calls[] = [
+                'method' => $method,
+                'url' => $url,
+                'body' => is_string($options['body'] ?? null) ? $options['body'] : null,
+            ];
+
+            return array_shift($queue) ?? new MockResponse('No mock response configured.', ['http_code' => 500]);
+        });
+
+        return new CiHttpClient($mock);
+    }
+}
