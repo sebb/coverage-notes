@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
-use Sebb\QualityNotes\Command\HistoryCommand;
 use Sebb\QualityNotes\Complexity\ComplexityDistribution;
 use Sebb\QualityNotes\Complexity\ComplexityProjectMetrics;
 use Sebb\QualityNotes\Complexity\ComplexitySummary;
@@ -14,11 +13,11 @@ use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
+use Sebb\QualityNotes\Tests\Support\TestContainerFactory;
 use Sebb\QualityNotes\Types\TypeBucket;
 use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\CommandTester;
 
 final class HistoryCommandTest extends TestCase
 {
@@ -50,7 +49,7 @@ final class HistoryCommandTest extends TestCase
         // Commit 5: 85% (positive delta vs commit 3)
         $this->commitFile('step5.txt', 'Improved coverage commit', $storage, new CoverageSummary(new ItemMetrics(100, 85)));
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
         $exitCode = $tester->execute([
             '--limit' => '10',
             '--branch' => 'main',
@@ -81,7 +80,7 @@ final class HistoryCommandTest extends TestCase
     public function testFailsWhenBranchDoesNotExist(): void
     {
         $storage = new GitNotesStorage($this->git->repoDir);
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
 
         $exitCode = $tester->execute([
             '--branch' => 'non-existent-branch',
@@ -116,7 +115,7 @@ final class HistoryCommandTest extends TestCase
         $this->commitFile('c12.txt', 'Range commit 12', $storage, new CoverageSummary(new ItemMetrics(100, 95)));
         $this->git->runGit(['tag', '-a', 'v0.2.0', '-m', 'Release v0.2.0']);
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
 
         // 11 commits in v0.1.0..v0.2.0 should all appear without a --limit cap
         $exitCode = $tester->execute([
@@ -192,7 +191,7 @@ final class HistoryCommandTest extends TestCase
         $this->commitFile('m1.txt', 'Main m1', $storage, new CoverageSummary(new ItemMetrics(100, 70)), '2026-01-04T00:00:00Z');
         $this->commitFile('m2.txt', 'Main m2', $storage, new CoverageSummary(new ItemMetrics(100, 78)), '2026-01-05T00:00:00Z');
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
         $exitCode = $tester->execute([
             'range' => 'main...feature',
             '--no-fetch' => true,
@@ -225,7 +224,7 @@ final class HistoryCommandTest extends TestCase
         );
         $this->commitFile('x.txt', 'After merge X', $storage, new CoverageSummary(new ItemMetrics(100, 80)), '2026-01-05T00:00:00Z');
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
 
         // --limit=1 must walk --first-parent past the unannotated merge to Main c1 (55%), not Side s1 (90%)
         $limitedExit = $tester->execute([
@@ -268,7 +267,7 @@ final class HistoryCommandTest extends TestCase
         $this->git->runGit(['commit', '--allow-empty', '-m', 'Gap 51']);
         $this->commitFile('beyond.txt', 'Beyond cutoff', $storage, new CoverageSummary(new ItemMetrics(100, 80)));
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
 
         $withinExit = $tester->execute([
             'range' => 'within-cutoff',
@@ -300,7 +299,7 @@ final class HistoryCommandTest extends TestCase
             );
         }
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
 
         $emptyExit = $tester->execute([
             'range' => 'HEAD..HEAD',
@@ -386,7 +385,7 @@ final class HistoryCommandTest extends TestCase
             coverage: new CoverageSummary(new ItemMetrics(100, 85)),
         ));
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
         $exitCode = $tester->execute([
             '--limit' => '10',
             '--no-fetch' => true,
@@ -410,7 +409,7 @@ final class HistoryCommandTest extends TestCase
         $storage = new GitNotesStorage($this->git->repoDir);
         $this->commitFile('plain.txt', 'Commit without note', $storage, null);
 
-        $tester = new CommandTester(new HistoryCommand($storage));
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
         $exitCode = $tester->execute(['--no-fetch' => true]);
 
         self::assertSame(Command::SUCCESS, $exitCode);

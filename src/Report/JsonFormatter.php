@@ -10,7 +10,7 @@ use Sebb\QualityNotes\Serializer\QualitySerializer;
 final readonly class JsonFormatter
 {
     public function __construct(
-        private QualitySerializer $serializer = new QualitySerializer(),
+        private QualitySerializer $serializer,
     ) {
     }
 

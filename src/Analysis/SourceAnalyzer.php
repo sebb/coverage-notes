@@ -13,7 +13,6 @@ use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\Parser;
-use PhpParser\ParserFactory;
 use PhpToken;
 use RuntimeException;
 use Sebb\QualityNotes\Complexity\ComplexityItemMetrics;
@@ -28,16 +27,13 @@ use Symfony\Component\Finder\Finder;
 
 final readonly class SourceAnalyzer
 {
-    private Parser $parser;
-
     public function __construct(
-        private CyclomaticComplexityCalculator $cyclomaticCalculator = new CyclomaticComplexityCalculator(),
-        private CognitiveComplexityCalculator $cognitiveCalculator = new CognitiveComplexityCalculator(),
-        private TypeCoverageCalculator $typeCoverageCalculator = new TypeCoverageCalculator(),
-        private NodeFinder $nodeFinder = new NodeFinder(),
-        ?Parser $parser = null,
+        private CyclomaticComplexityCalculator $cyclomaticCalculator,
+        private CognitiveComplexityCalculator $cognitiveCalculator,
+        private TypeCoverageCalculator $typeCoverageCalculator,
+        private NodeFinder $nodeFinder,
+        private Parser $parser,
     ) {
-        $this->parser = $parser ?? (new ParserFactory())->createForNewestSupportedVersion();
     }
 
     /**

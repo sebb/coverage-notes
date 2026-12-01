@@ -14,7 +14,9 @@
         "ext-simplexml": "*",
         "nikic/php-parser": "^5.9",
         "phpdocumentor/reflection-docblock": "^6.0",
+        "symfony/config": "^8.2",
         "symfony/console": "^8.2",
+        "symfony/dependency-injection": "^8.2",
         "symfony/finder": "^8.2",
         "symfony/http-client": "^8.2",
         "symfony/polyfill-mbstring": "^1.31",
@@ -42,7 +44,11 @@
         "bin/quality-notes"
     ],
     "scripts": {
-        "build:phar": "box compile",
+        "build:container": "@php bin/dump-container",
+        "build:phar": [
+            "@build:container",
+            "box compile"
+        ],
         "cs:check": "php-cs-fixer fix --dry-run --diff",
         "cs:fix": "php-cs-fixer fix",
         "phpstan": "phpstan analyse",

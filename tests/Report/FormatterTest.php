@@ -18,6 +18,7 @@ use Sebb\QualityNotes\Diff\TypeCoverageDiffer;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\JsonFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Types\TypeBucket;
 use Sebb\QualityNotes\Types\TypeCoverageMetrics;
 use Sebb\QualityNotes\Types\TypeCoverageSummary;
@@ -41,7 +42,7 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('### 📊 Test Coverage: 80.00%', $markdown);
         self::assertStringContainsString('40/50 statements · *No baseline coverage note found*', $markdown);
 
-        $json = (new JsonFormatter())->format($diff);
+        $json = (new JsonFormatter(QualitySerializer::createDefault()))->format($diff);
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
         self::assertIsArray($decoded['coverage']);
@@ -118,7 +119,7 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('| `App\Service\ImprovedService` | 90.00% | 🟢 **+23.33%** | 27/30 |', $markdown);
         self::assertStringContainsString('| ~~`App\Service\RemovedService`~~ | ~~100.00%~~ | 🗑️ Removed | ~~20/20~~ |', $markdown);
 
-        $json = (new JsonFormatter())->format($diff);
+        $json = (new JsonFormatter(QualitySerializer::createDefault()))->format($diff);
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
         self::assertIsArray($decoded['coverage']);

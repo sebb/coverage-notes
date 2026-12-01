@@ -11,13 +11,12 @@ use Sebb\QualityNotes\Ci\CiMode;
 use Sebb\QualityNotes\Ci\CiProvider;
 use Sebb\QualityNotes\Ci\CommentAction;
 use Sebb\QualityNotes\Ci\CommentPublisherInterface;
-use Sebb\QualityNotes\Ci\GitHubCommentPublisher;
-use Sebb\QualityNotes\Ci\GitLabCommentPublisher;
 use Sebb\QualityNotes\Diff\QualityComparator;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Git\GitRemoteAuth;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\GitLabCodeQualityFormatter;
@@ -30,6 +29,8 @@ use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
+use Symfony\Contracts\Service\ServiceProviderInterface;
 use Throwable;
 
 #[AsCommand(
@@ -38,17 +39,20 @@ use Throwable;
 )]
 final readonly class CiCommand
 {
+    /**
+     * @param ServiceProviderInterface<CommentPublisherInterface> $commentPublishers
+     */
     public function __construct(
-        private SnapshotAssembler $snapshotAssembler = new SnapshotAssembler(),
-        private QualityComparator $comparator = new QualityComparator(),
-        private ConsoleFormatter $consoleFormatter = new ConsoleFormatter(),
-        private MarkdownFormatter $markdownFormatter = new MarkdownFormatter(),
-        private CiContextResolver $contextResolver = new CiContextResolver(),
-        private ?GitNotesStorage $storage = null,
-        private CommentPublisherInterface $gitLabCommentPublisher = new GitLabCommentPublisher(),
-        private CommentPublisherInterface $gitHubCommentPublisher = new GitHubCommentPublisher(),
-        private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter = new GitLabCodeQualityFormatter(),
-        private ReportFileWriter $fileWriter = new ReportFileWriter(),
+        private SnapshotAssembler $snapshotAssembler,
+        private QualityComparator $comparator,
+        private ConsoleFormatter $consoleFormatter,
+        private MarkdownFormatter $markdownFormatter,
+        private CiContextResolver $contextResolver,
+        private GitNotesStorageFactoryInterface $storageFactory,
+        #[AutowireLocator('quality_notes.comment_publisher', indexAttribute: 'key')]
+        private ServiceProviderInterface $commentPublishers,
+        private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter,
+        private ReportFileWriter $fileWriter,
     ) {
     }
 
@@ -133,7 +137,7 @@ final readonly class CiCommand
             return Command::FAILURE;
         }
 
-        $storage = $this->storage ?? new GitNotesStorage($effectiveWorkspace);
+        $storage = $this->storageFactory->create($effectiveWorkspace);
         $remoteAuth = $context->buildGitRemoteAuth($storage->getRemoteUrl($remote));
 
         try {
@@ -297,9 +301,13 @@ final readonly class CiCommand
         OutputInterface $output,
         OutputInterface $errorOutput,
     ): void {
-        $publisher = $context->provider === CiProvider::GitLab
-            ? $this->gitLabCommentPublisher
-            : $this->gitHubCommentPublisher;
+        if (!$this->commentPublishers->has($context->provider->value)) {
+            $this->writeWarning($errorOutput, $context->provider, sprintf('No comment publisher is configured for CI provider "%s".', $context->provider->value));
+
+            return;
+        }
+
+        $publisher = $this->commentPublishers->get($context->provider->value);
 
         try {
             $action = $publisher->publish($context, $markdown);

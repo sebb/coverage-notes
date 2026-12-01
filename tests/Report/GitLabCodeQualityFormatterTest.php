@@ -197,7 +197,7 @@ final class GitLabCodeQualityFormatterTest extends TestCase
             crapHotspots: [new MethodHotspot('App\Demo', 'run', 'src/Demo.php', 15, 40.0)],
         );
 
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
         $snapshotWithMeta = new QualitySnapshot(
             coverage: new CoverageSummary(new ItemMetrics(10, 8), metadata: $metadata),
             metadata: $metadata,

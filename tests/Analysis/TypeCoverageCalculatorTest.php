@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Tests\Analysis;
 
+use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
 use PHPUnit\Framework\TestCase;
 use Sebb\QualityNotes\Analysis\TypeCoverageCalculator;
@@ -61,7 +62,7 @@ final class TypeCoverageCalculatorTest extends TestCase
         $ast = $parser->parse($code);
         self::assertNotNull($ast);
 
-        $metrics = (new TypeCoverageCalculator())->calculateFile($ast);
+        $metrics = (new TypeCoverageCalculator(new NodeFinder()))->calculateFile($ast);
 
         // Params: ctorTypedParam (T), ctorUntypedParam (U), $a (T), $b (T), $c (U), $x in arrow (U), $x in missingReturn (U), $x in standalone (T), $y in standalone (U) -> 4/9
         self::assertSame(4, $metrics->params->typed);
@@ -110,7 +111,7 @@ final class TypeCoverageCalculatorTest extends TestCase
         $ast = $parser->parse($code);
         self::assertNotNull($ast);
 
-        $metrics = (new TypeCoverageCalculator())->calculateFile($ast);
+        $metrics = (new TypeCoverageCalculator(new NodeFinder()))->calculateFile($ast);
 
         // Params: $nullable (T), $union (T), $intersection (T), $typed (T), $untyped (U), $n (T) -> 5/6
         self::assertSame(5, $metrics->params->typed);

@@ -84,7 +84,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{"id":12}', ['http_code' => 201]),
         ], $calls);
 
-        $publisher = new GitLabCommentPublisher($http);
+        $publisher = $this->gitLabPublisher($http);
         $action = $publisher->publish($this->gitLabContext(), "### Report\n");
 
         self::assertSame(CommentAction::Created, $action);
@@ -107,7 +107,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{"id":55}', ['http_code' => 200]),
         ], $calls);
 
-        $publisher = new GitLabCommentPublisher($http);
+        $publisher = $this->gitLabPublisher($http);
         $largeReport = str_repeat("line\n", 200_000);
         $action = $publisher->publish($this->gitLabContext(), $largeReport);
 
@@ -128,7 +128,7 @@ final class CommentPublisherTest extends TestCase
         ], $noRunUrlCalls);
         self::assertSame(
             CommentAction::Created,
-            (new GitLabCommentPublisher($noRunUrlHttp))->publish($this->gitLabContext(runUrl: null), $largeReport),
+            $this->gitLabPublisher($noRunUrlHttp)->publish($this->gitLabContext(runUrl: null), $largeReport),
         );
         $this->assertCall(
             $noRunUrlCalls,
@@ -141,7 +141,7 @@ final class CommentPublisherTest extends TestCase
 
     public function testGitLabPublisherValidatesMissingContextAndToken(): void
     {
-        $publisher = new GitLabCommentPublisher();
+        $publisher = $this->gitLabPublisher();
 
         try {
             $publisher->publish(new CiContext(CiProvider::GitLab, 'main', false), 'body');
@@ -169,7 +169,7 @@ final class CommentPublisherTest extends TestCase
         $httpUserFail = $this->createFakeCiHttpClient([new MockResponse('{}', ['http_code' => 401])], $calls);
 
         try {
-            (new GitLabCommentPublisher($httpUserFail))->publish($this->gitLabContext(), 'report');
+            $this->gitLabPublisher($httpUserFail)->publish($this->gitLabContext(), 'report');
             self::fail('Expected /user HTTP failure.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString('Failed to resolve GitLab token user (HTTP 401)', $e->getMessage());
@@ -177,7 +177,7 @@ final class CommentPublisherTest extends TestCase
 
         $httpBadUserId = $this->createFakeCiHttpClient([new MockResponse('{"id":"bad"}', ['http_code' => 200])], $calls);
         try {
-            (new GitLabCommentPublisher($httpBadUserId))->publish($this->gitLabContext(), 'report');
+            $this->gitLabPublisher($httpBadUserId)->publish($this->gitLabContext(), 'report');
             self::fail('Expected invalid user id exception.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString('did not include an integer user id', $e->getMessage());
@@ -188,7 +188,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{}', ['http_code' => 500]),
         ], $calls);
         try {
-            (new GitLabCommentPublisher($httpListFail))->publish($this->gitLabContext(), 'report');
+            $this->gitLabPublisher($httpListFail)->publish($this->gitLabContext(), 'report');
             self::fail('Expected list failure.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString('Failed to list GitLab MR notes on page 1 (HTTP 500)', $e->getMessage());
@@ -200,7 +200,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{}', ['http_code' => 403]),
         ], $calls);
         try {
-            (new GitLabCommentPublisher($httpPostFail))->publish($this->gitLabContext(), 'report');
+            $this->gitLabPublisher($httpPostFail)->publish($this->gitLabContext(), 'report');
             self::fail('Expected POST failure.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString('Failed to create GitLab MR note (HTTP 403)', $e->getMessage());
@@ -214,7 +214,7 @@ final class CommentPublisherTest extends TestCase
         ], $calls);
         self::assertSame(
             CommentAction::Created,
-            (new GitLabCommentPublisher($httpMaxPages))->publish($this->gitLabContext(), 'report'),
+            $this->gitLabPublisher($httpMaxPages)->publish($this->gitLabContext(), 'report'),
         );
 
         $httpPutFail = $this->createFakeCiHttpClient([
@@ -226,7 +226,7 @@ final class CommentPublisherTest extends TestCase
         ], $calls);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Failed to update GitLab MR note #55 (HTTP 502)');
-        (new GitLabCommentPublisher($httpPutFail))->publish($this->gitLabContext(), 'report');
+        $this->gitLabPublisher($httpPutFail)->publish($this->gitLabContext(), 'report');
     }
 
     public function testGitHubPublisherUpdatesStickyCommentAcrossPaginationAndTruncatesLargeBody(): void
@@ -253,7 +253,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{"id":888}', ['http_code' => 200]),
         ], $calls);
 
-        $publisher = new GitHubCommentPublisher($http);
+        $publisher = $this->gitHubPublisher($http);
         $largeReport = str_repeat("row\n", 20_000);
         $action = $publisher->publish($this->gitHubContext(), $largeReport);
 
@@ -274,7 +274,7 @@ final class CommentPublisherTest extends TestCase
         ], $noRunUrlCalls);
         self::assertSame(
             CommentAction::Created,
-            (new GitHubCommentPublisher($noRunUrlHttp))->publish($this->gitHubContext(runUrl: null), $largeReport),
+            $this->gitHubPublisher($noRunUrlHttp)->publish($this->gitHubContext(runUrl: null), $largeReport),
         );
         $this->assertCall(
             $noRunUrlCalls,
@@ -299,7 +299,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{"id":12}', ['http_code' => 201]),
         ], $calls);
 
-        $action = (new GitHubCommentPublisher($http))->publish($this->gitHubContext(), "### Summary\n");
+        $action = $this->gitHubPublisher($http)->publish($this->gitHubContext(), "### Summary\n");
         self::assertSame(CommentAction::Created, $action);
         $this->assertCall($calls, 2, 'POST', 'https://api.github.com/repos/sebb/quality-notes/issues/5/comments');
 
@@ -314,7 +314,7 @@ final class CommentPublisherTest extends TestCase
             ], $badLinkCalls);
 
             try {
-                (new GitHubCommentPublisher($badLinkHttp))->publish($this->gitHubContext(), 'body');
+                $this->gitHubPublisher($badLinkHttp)->publish($this->gitHubContext(), 'body');
                 self::fail('Expected cross-origin/insecure Link exception for ' . $badLink);
             } catch (RuntimeException $e) {
                 self::assertStringContainsString('Refusing to follow GitHub pagination Link to a different or insecure origin', $e->getMessage());
@@ -333,19 +333,19 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{"id":900}', ['http_code' => 201]),
         ], $calls);
 
-        $action = (new GitHubCommentPublisher($httpCreate))->publish($this->gitHubContext(), "### Summary\n");
+        $action = $this->gitHubPublisher($httpCreate)->publish($this->gitHubContext(), "### Summary\n");
         self::assertSame(CommentAction::Created, $action);
         $this->assertCall($calls, 2, 'POST', 'https://api.github.com/repos/sebb/quality-notes/issues/5/comments');
 
         try {
-            (new GitHubCommentPublisher())->publish(new CiContext(CiProvider::GitHub, 'main', false), 'body');
+            $this->gitHubPublisher()->publish(new CiContext(CiProvider::GitHub, 'main', false), 'body');
             self::fail('Expected missing GitHub context exception.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString('Missing GitHub Actions context', $e->getMessage());
         }
 
         try {
-            (new GitHubCommentPublisher())->publish(new CiContext(
+            $this->gitHubPublisher()->publish(new CiContext(
                 provider: CiProvider::GitHub,
                 baseBranch: 'main',
                 isDefaultBranchPush: false,
@@ -364,7 +364,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{}', ['http_code' => 500]),
         ], $calls);
         try {
-            (new GitHubCommentPublisher($httpListFail))->publish($this->gitHubContext(), 'body');
+            $this->gitHubPublisher($httpListFail)->publish($this->gitHubContext(), 'body');
             self::fail('Expected list failure.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString('Failed to list comments on PR (HTTP 500)', $e->getMessage());
@@ -378,7 +378,7 @@ final class CommentPublisherTest extends TestCase
             new MockResponse('{}', ['http_code' => 422]),
         ], $calls);
         try {
-            (new GitHubCommentPublisher($httpPatchFail))->publish($this->gitHubContext(), 'body');
+            $this->gitHubPublisher($httpPatchFail)->publish($this->gitHubContext(), 'body');
             self::fail('Expected PATCH failure.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString('Failed to update PR quality comment #12 (HTTP 422)', $e->getMessage());
@@ -391,7 +391,7 @@ final class CommentPublisherTest extends TestCase
         ], $calls);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Failed to post PR quality comment on PR #5 (HTTP 403)');
-        (new GitHubCommentPublisher($httpPostFail))->publish($this->gitHubContext(), 'body');
+        $this->gitHubPublisher($httpPostFail)->publish($this->gitHubContext(), 'body');
     }
 
     private function gitLabContext(?string $runUrl = 'https://gitlab.example.com/job/1'): CiContext
@@ -466,5 +466,21 @@ final class CommentPublisherTest extends TestCase
         });
 
         return new CiHttpClient($mock);
+    }
+
+    private function gitLabPublisher(?CiHttpClient $http = null): GitLabCommentPublisher
+    {
+        return new GitLabCommentPublisher(
+            $http ?? new CiHttpClient(new MockHttpClient()),
+            new CommentBodyFormatter(),
+        );
+    }
+
+    private function gitHubPublisher(?CiHttpClient $http = null): GitHubCommentPublisher
+    {
+        return new GitHubCommentPublisher(
+            $http ?? new CiHttpClient(new MockHttpClient()),
+            new CommentBodyFormatter(),
+        );
     }
 }

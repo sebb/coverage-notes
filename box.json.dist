@@ -2,5 +2,10 @@
     "output": "build/quality-notes.phar",
     "compression": "GZ",
     "check-requirements": false,
-    "git-version": "git_version"
+    "git-version": "git_version",
+    "force-autodiscovery": true,
+    "files": [
+        "build/container.php",
+        "config/services.php"
+    ]
 }

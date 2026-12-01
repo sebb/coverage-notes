@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
-use Sebb\QualityNotes\Diff\ComplexityDiffer;
-use Sebb\QualityNotes\Diff\CoverageDiffer;
 use Sebb\QualityNotes\Diff\QualityComparator;
 use Sebb\QualityNotes\Diff\QualityGates;
-use Sebb\QualityNotes\Diff\TypeCoverageDiffer;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\GitLabCodeQualityFormatter;
 use Sebb\QualityNotes\Report\JsonFormatter;
@@ -31,22 +29,16 @@ use Throwable;
 )]
 final readonly class CompareCommand
 {
-    private QualityComparator $comparator;
-
     public function __construct(
-        CoverageDiffer $differ = new CoverageDiffer(),
-        private ConsoleFormatter $consoleFormatter = new ConsoleFormatter(),
-        private MarkdownFormatter $markdownFormatter = new MarkdownFormatter(),
-        private JsonFormatter $jsonFormatter = new JsonFormatter(),
-        private ?GitNotesStorage $storage = null,
-        ComplexityDiffer $complexityDiffer = new ComplexityDiffer(),
-        TypeCoverageDiffer $typeCoverageDiffer = new TypeCoverageDiffer(),
-        private SnapshotAssembler $snapshotAssembler = new SnapshotAssembler(),
-        ?QualityComparator $comparator = null,
-        private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter = new GitLabCodeQualityFormatter(),
-        private ReportFileWriter $fileWriter = new ReportFileWriter(),
+        private QualityComparator $comparator,
+        private ConsoleFormatter $consoleFormatter,
+        private MarkdownFormatter $markdownFormatter,
+        private JsonFormatter $jsonFormatter,
+        private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter,
+        private ReportFileWriter $fileWriter,
+        private SnapshotAssembler $snapshotAssembler,
+        private GitNotesStorageFactoryInterface $storageFactory,
     ) {
-        $this->comparator = $comparator ?? new QualityComparator($differ, $complexityDiffer, $typeCoverageDiffer);
     }
 
     /**
@@ -113,7 +105,7 @@ final readonly class CompareCommand
             return Command::FAILURE;
         }
 
-        $storage = $this->storage ?? new GitNotesStorage($effectiveWorkspace);
+        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
             if ($fetch) {

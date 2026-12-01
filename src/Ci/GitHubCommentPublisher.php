@@ -5,15 +5,17 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Ci;
 
 use RuntimeException;
+use Symfony\Component\DependencyInjection\Attribute\AsTaggedItem;
 
+#[AsTaggedItem(index: CiProvider::GitHub->value)]
 final readonly class GitHubCommentPublisher implements CommentPublisherInterface
 {
     private const int MAX_REPORT_BYTES = 60_000;
     private const int MAX_PAGES = 100;
 
     public function __construct(
-        private CiHttpClient $httpClient = new CiHttpClient(),
-        private CommentBodyFormatter $bodyFormatter = new CommentBodyFormatter(),
+        private CiHttpClient $httpClient,
+        private CommentBodyFormatter $bodyFormatter,
     ) {
     }
 

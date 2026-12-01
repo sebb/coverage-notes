@@ -1,0 +1,28 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Sebb\QualityNotes\DependencyInjection\ContainerFactory;
+
+$autoloadPaths = [
+    __DIR__ . '/../vendor/autoload.php',
+    __DIR__ . '/../../../autoload.php',
+];
+
+$loaded = false;
+foreach ($autoloadPaths as $autoloadPath) {
+    if (is_file($autoloadPath)) {
+        require_once $autoloadPath;
+        $loaded = true;
+        break;
+    }
+}
+
+if (!$loaded) {
+    fwrite(STDERR, "Composer autoload.php could not be found. Run 'composer install' first.\n");
+    exit(1);
+}
+
+$path = ContainerFactory::dump();
+fwrite(STDOUT, sprintf("Dumped compiled container to %s\n", $path));

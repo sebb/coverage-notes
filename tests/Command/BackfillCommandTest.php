@@ -6,15 +6,14 @@ namespace Sebb\QualityNotes\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use Sebb\QualityNotes\Command\BackfillCommand;
 use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
 use Sebb\QualityNotes\Tests\Support\GitRepository;
+use Sebb\QualityNotes\Tests\Support\TestContainerFactory;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
 
 final class BackfillCommandTest extends TestCase
@@ -161,7 +160,7 @@ final class BackfillCommandTest extends TestCase
         SH;
 
         // Run from subdirectory to confirm repository root resolution locates <repo-root>/vendor
-        $tester = new CommandTester(new BackfillCommand(storage: $subDirStorage));
+        $tester = TestContainerFactory::createCommandTester('backfill', $subDirStorage);
         $exitCode = $tester->execute([
             '--limit' => '4',
             '--branch' => 'main',
@@ -255,7 +254,7 @@ final class BackfillCommandTest extends TestCase
     public function testAbortsWhenFetchFailsAndHandlesInvalidBranchAndWorktreeErrors(): void
     {
         $storage = new GitNotesStorage($this->git->repoDir);
-        $tester = new CommandTester(new BackfillCommand(storage: $storage));
+        $tester = TestContainerFactory::createCommandTester('backfill', $storage);
 
         // Fetch failure against nonexistent remote aborts before inspecting history
         $fetchFailExit = $tester->execute([
@@ -329,7 +328,7 @@ final class BackfillCommandTest extends TestCase
         XML
         SH;
 
-        $tester = new CommandTester(new BackfillCommand(storage: $storage));
+        $tester = TestContainerFactory::createCommandTester('backfill', $storage);
 
         $rangeExit = $tester->execute([
             'range' => 'v0.1.0..HEAD',
@@ -437,7 +436,7 @@ final class BackfillCommandTest extends TestCase
         $this->git->runGit(['commit', '-m', 'Update Sample without any note']);
         $sha2 = $this->git->runGit(['rev-parse', 'HEAD']);
 
-        $tester = new CommandTester(new BackfillCommand(storage: $storage));
+        $tester = TestContainerFactory::createCommandTester('backfill', $storage);
         // Inspecting 3 commits includes initial commit without src/ directory (skips cleanly)
         $exitCode = $tester->execute([
             '--source' => ['src'],

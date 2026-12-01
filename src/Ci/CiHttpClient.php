@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Ci;
 
 use RuntimeException;
-use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -14,17 +13,11 @@ final readonly class CiHttpClient
     public const int DEFAULT_MAX_RESPONSE_BYTES = 5_242_880;
     public const int DEFAULT_MAX_REDIRECTS = 3;
 
-    private HttpClientInterface $client;
-
     public function __construct(
-        ?HttpClientInterface $client = null,
+        private HttpClientInterface $client,
         private int $maxResponseBytes = self::DEFAULT_MAX_RESPONSE_BYTES,
         private int $maxRedirects = self::DEFAULT_MAX_REDIRECTS,
     ) {
-        $this->client = $client ?? HttpClient::create([
-            'max_redirects' => 0,
-            'timeout' => 15.0,
-        ]);
     }
 
     /**

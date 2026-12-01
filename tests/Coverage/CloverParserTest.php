@@ -60,7 +60,7 @@ final class CloverParserTest extends TestCase
         self::assertSame(0, $summary->items['src/helpers.php']->crapHotspots);
 
         $snapshot = new QualitySnapshot(coverage: $summary);
-        $serializer = new QualitySerializer();
+        $serializer = QualitySerializer::createDefault();
         $json = $serializer->serializeSnapshot($snapshot);
         self::assertStringContainsString('"version": 1', $json);
         self::assertStringContainsString('"coverage": {', $json);

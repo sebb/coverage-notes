@@ -11,8 +11,8 @@ use Sebb\QualityNotes\Coverage\CloverParser;
 final readonly class SnapshotAssembler
 {
     public function __construct(
-        private CloverParser $parser = new CloverParser(),
-        private SourceAnalyzer $sourceAnalyzer = new SourceAnalyzer(),
+        private CloverParser $parser,
+        private SourceAnalyzer $sourceAnalyzer,
     ) {
     }
 
