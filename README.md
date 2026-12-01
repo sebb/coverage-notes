@@ -100,8 +100,9 @@ In the default `auto` mode, the action:
 | `mode` | `auto` | `auto`, `compare`, or `record` |
 | `clover-file` | `''` | Path to the Clover XML coverage report (optional) |
 | `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
+| `config` | `''` | Path to a `quality-notes.json` configuration file (optional) |
 | `base-branch` | `''` | Base branch name override (auto-detected from PR base or repository default branch) |
-| `strategy` | `merge-base` | Baseline lookup strategy: `merge-base` or `direct` |
+| `strategy` | `''` | Baseline lookup strategy: `merge-base` or `direct` (defaults to config or `merge-base`) |
 | `fail-under` | `''` | Minimum required overall coverage percentage |
 | `max-drop` | `''` | Maximum allowed coverage drop compared to baseline |
 | `max-cognitive-complexity` | `''` | Maximum allowed cognitive complexity for any method/function |
@@ -110,11 +111,43 @@ In the default `auto` mode, the action:
 | `max-type-coverage-drop` | `''` | Maximum allowed type coverage drop vs baseline |
 | `max-crap` | `''` | Maximum allowed CRAP index for any method |
 | `new-file-coverage-threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage (default: `0`, flags `0%` files) |
-| `ref` | `quality` | Git notes ref namespace (`refs/notes/<ref>`) |
-| `remote` | `origin` | Git remote name |
+| `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |
+| `remote` | `''` | Git remote name (defaults to config or `origin`) |
 | `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
 | `pr-comment` | `false` | Post or update a sticky quality report comment on pull requests (`true` or `false`) |
 | `github-token` | `${{ github.token }}` | GitHub token used to post or update pull request comments |
+
+## Configuration File (`quality-notes.json`)
+
+Place an optional `quality-notes.json` file at your Git repository root (or pass `--config=PATH` to `record`, `compare`, `ci`, `history`, or `backfill`) so local and CI runs share the same collector paths, Git settings, and quality gates. Explicit CLI flags always take precedence over values in the configuration file.
+
+Discovery & path resolution:
+- When `--config` is omitted, all commands auto-discover `quality-notes.json` at the Git repository root (falling back to `--workspace` / current working directory outside a Git repo).
+- When a relative `--config=PATH` is passed, the current working directory is checked first, then the repository root.
+- Relative `clover`, `source`, `gitlabCodequality`, and `markdownOut` paths resolve against the directory containing the configuration file (`backfill` keeps `clover` worktree-relative).
+
+```json
+{
+  "clover": "coverage.xml",
+  "source": ["src"],
+  "baseBranch": "main",
+  "strategy": "merge-base",
+  "ref": "quality",
+  "remote": "origin",
+  "gitlabCodequality": "gl-code-quality-report.json",
+  "markdownOut": "quality-report.md",
+  "gates": {
+    "failUnder": 80,
+    "maxDrop": 0,
+    "maxCrap": 30,
+    "maxCognitiveComplexity": 15,
+    "maxComplexityIncrease": 0,
+    "minTypeCoverage": 95,
+    "maxTypeCoverageDrop": 0,
+    "newFileCoverageThreshold": 70
+  }
+}
+```
 
 ## CLI Usage
 
@@ -131,6 +164,7 @@ Options:
 - `--source=SOURCE` — PHP source file or directory to analyze for complexity and type coverage (repeatable)
 - `-c, --commit=COMMIT` — Target commit ref to annotate (default: `HEAD`)
 - `-w, --workspace=WORKSPACE` — Root path to strip from relative file paths (default: current working directory)
+- `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch remote notes before recording (default: `--fetch`)
@@ -151,6 +185,7 @@ Options:
 - `-b, --base=BASE` — Base branch or commit reference (default: `origin/main`)
 - `-s, --strategy=STRATEGY` — `merge-base` (default) or `direct`
 - `-w, --workspace=WORKSPACE` — Workspace root path (default: current working directory)
+- `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch remote notes before comparing (default: `--fetch`)
@@ -198,6 +233,7 @@ Arguments:
 Options:
 - `-l, --limit=LIMIT` — Maximum number of commits to display (default: `10` for single refs, unlimited for double-/triple-dot commit ranges)
 - `-b, --branch=BRANCH` — Branch or commit ref to inspect (default: `HEAD`; cannot be combined with `<range>`)
+- `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch remote notes before reading history (default: `--fetch`)
@@ -229,6 +265,7 @@ Options:
 - `-c, --command=COMMAND` — Shell command to generate the Clover XML file in the worktree (defaults to PHPUnit when `--source` is not used)
 - `--clover=CLOVER` — Relative path to the Clover XML file generated inside the worktree (default: `coverage.xml`)
 - `-f, --force` — Recompute and overwrite commits that already have the requested quality sections
+- `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch quality notes before backfilling (default: `--fetch`)
@@ -250,6 +287,7 @@ Options:
 - `-b, --base-branch=BRANCH` — Base branch name override (defaults to `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` / `CI_DEFAULT_BRANCH` on GitLab, `GITHUB_BASE_REF` / `main` on GitHub)
 - `-s, --strategy=STRATEGY` — `merge-base` (default) or `direct`
 - `-w, --workspace=WORKSPACE` — Workspace root path (default: current working directory)
+- `--config=PATH` — Path to a `quality-notes.json` configuration file
 - `--ref=REF` — Git notes ref namespace (default: `quality`)
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch base branch and quality notes before comparing/recording (default: `--fetch`)

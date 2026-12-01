@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
-use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Config\ProjectConfigLoader;
 use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
@@ -24,6 +24,7 @@ final readonly class RecordCommand
         private SnapshotAssembler $snapshotAssembler,
         private QualitySerializer $serializer,
         private GitNotesStorageFactoryInterface $storageFactory,
+        private ProjectConfigLoader $configLoader,
     ) {
     }
 
@@ -40,10 +41,12 @@ final readonly class RecordCommand
         string $commit = 'HEAD',
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
-        string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
-        #[Option(description: 'Git remote name for fetching and pushing notes')]
-        string $remote = 'origin',
+        #[Option(description: 'Path to a quality-notes JSON configuration file')]
+        ?string $config = null,
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
+        ?string $ref = null,
+        #[Option(description: 'Git remote name for fetching and pushing notes (default: "origin")')]
+        ?string $remote = null,
         #[Option(description: 'Fetch existing quality notes from the remote before recording')]
         bool $fetch = true,
         #[Option(description: 'Push the updated quality notes ref to the remote repository', shortcut: 'p')]
@@ -52,9 +55,15 @@ final readonly class RecordCommand
         bool $dryRun = false,
     ): int {
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
+        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
-            $snapshot = $this->snapshotAssembler->collect($clover, $source, $effectiveWorkspace);
+            $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
+            $effectiveClover = $projectConfig->resolveClover($clover);
+            $effectiveSource = $projectConfig->resolveSource($source);
+            $effectiveRef = $projectConfig->resolveRef($ref);
+            $effectiveRemote = $projectConfig->resolveRemote($remote);
+            $snapshot = $this->snapshotAssembler->collect($effectiveClover, $effectiveSource, $effectiveWorkspace);
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
@@ -67,14 +76,12 @@ final readonly class RecordCommand
             return Command::SUCCESS;
         }
 
-        $storage = $this->storageFactory->create($effectiveWorkspace);
-
         try {
             if ($fetch) {
-                $storage->fetchNotes($ref, $remote);
+                $storage->fetchNotes($effectiveRef, $effectiveRemote);
             }
 
-            $sha = $storage->recordNote($snapshot, $commit, $ref);
+            $sha = $storage->recordNote($snapshot, $commit, $effectiveRef);
 
             $output->writeln(sprintf(
                 '<info>Recorded quality note on commit</info> <comment>%s</comment> <info>(%s).</info>',
@@ -83,8 +90,8 @@ final readonly class RecordCommand
             ));
 
             if ($push) {
-                $storage->pushNotes($ref, $remote);
-                $output->writeln(sprintf('<info>Pushed refs/notes/%s to %s.</info>', ltrim($ref, '/'), $remote));
+                $storage->pushNotes($effectiveRef, $effectiveRemote);
+                $output->writeln(sprintf('<info>Pushed refs/notes/%s to %s.</info>', ltrim($effectiveRef, '/'), $effectiveRemote));
             }
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));

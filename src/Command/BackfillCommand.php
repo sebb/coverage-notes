@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
+use Sebb\QualityNotes\Config\ProjectConfigLoader;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Git\HistoryEntry;
@@ -30,6 +31,7 @@ final readonly class BackfillCommand
     public function __construct(
         private SnapshotAssembler $snapshotAssembler,
         private GitNotesStorageFactoryInterface $storageFactory,
+        private ProjectConfigLoader $configLoader,
     ) {
     }
 
@@ -48,35 +50,42 @@ final readonly class BackfillCommand
         array $source = [],
         #[Option(description: 'Shell command to generate the Clover XML file in the worktree (defaults to PHPUnit when --source is not used)', shortcut: 'c')]
         ?string $command = null,
-        #[Option(description: 'Relative path to the Clover XML file generated inside the worktree')]
-        string $clover = 'coverage.xml',
+        #[Option(description: 'Relative path to the Clover XML file generated inside the worktree (default: "coverage.xml")')]
+        ?string $clover = null,
         #[Option(description: 'Recompute and overwrite commits that already have the requested quality sections', shortcut: 'f')]
         bool $force = false,
-        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
-        string $ref = GitNotesStorage::DEFAULT_NOTES_REF,
-        #[Option(description: 'Git remote name for fetching and pushing notes')]
-        string $remote = 'origin',
+        #[Option(description: 'Path to a quality-notes JSON configuration file')]
+        ?string $config = null,
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
+        ?string $ref = null,
+        #[Option(description: 'Git remote name for fetching and pushing notes (default: "origin")')]
+        ?string $remote = null,
         #[Option(description: 'Fetch quality notes from the remote before backfilling')]
         bool $fetch = true,
         #[Option(description: 'Push the updated quality notes ref to the remote repository after backfilling', shortcut: 'p')]
         bool $push = false,
     ): int {
-        $runCoverage = $source === [] || $command !== null;
-        $coverageCommand = $command ?? self::DEFAULT_COVERAGE_COMMAND;
-        $runAst = $source !== [];
-
         $storage = $this->storageFactory->create();
         $repositoryRoot = $storage->getRepositoryRoot();
 
         try {
+            $projectConfig = $this->configLoader->load($config, $repositoryRoot);
+            $effectiveSource = $projectConfig->resolveSource($source);
+            $effectiveClover = $projectConfig->resolveBackfillClover($clover);
+            $effectiveRef = $projectConfig->resolveRef($ref);
+            $effectiveRemote = $projectConfig->resolveRemote($remote);
+            $runCoverage = $effectiveSource === [] || $command !== null;
+            $coverageCommand = $command ?? self::DEFAULT_COVERAGE_COMMAND;
+            $runAst = $effectiveSource !== [];
+
             $target = HistoryTarget::resolve($range, $branch, $limit);
-            $normalizedSources = $runAst ? $this->normalizeSourcePaths($source, $repositoryRoot) : [];
+            $normalizedSources = $runAst ? $this->normalizeSourcePaths($effectiveSource, $repositoryRoot) : [];
 
             if ($fetch) {
-                $storage->fetchNotes($ref, $remote);
+                $storage->fetchNotes($effectiveRef, $effectiveRemote);
             }
 
-            $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref, !$force);
+            $entries = $storage->getHistory($target->limit, $target->revisionRange, $effectiveRef, !$force);
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
@@ -102,10 +111,10 @@ final readonly class BackfillCommand
                     $repositoryRoot,
                     $runCoverage,
                     $coverageCommand,
-                    $clover,
+                    $effectiveClover,
                     $runAst,
                     $normalizedSources,
-                    $ref,
+                    $effectiveRef,
                     $output,
                 )) {
                     ++$recordedCount;
@@ -114,7 +123,7 @@ final readonly class BackfillCommand
         }
 
         if ($push && ($recordedCount > 0 || $targets === [])) {
-            return $this->pushBackfilledNotes($storage, $ref, $remote, $output);
+            return $this->pushBackfilledNotes($storage, $effectiveRef, $effectiveRemote, $output);
         }
 
         return Command::SUCCESS;

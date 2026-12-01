@@ -511,4 +511,27 @@ final class BackfillCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $traversalExit);
         self::assertStringContainsString('cannot traverse outside the repository root', $tester->getDisplay());
     }
+
+    public function testBackfillUsesProjectConfigSourceAndRef(): void
+    {
+        mkdir($this->git->repoDir . '/src', 0777, true);
+        file_put_contents($this->git->repoDir . '/src/Sample.php', "<?php\nfinal class Sample {}\n");
+        file_put_contents($this->git->repoDir . '/quality-notes.json', json_encode([
+            'source' => ['src'],
+            'ref' => 'config-ref',
+        ], JSON_THROW_ON_ERROR));
+        $this->git->runGit(['add', 'src/Sample.php', 'quality-notes.json']);
+        $this->git->runGit(['commit', '-m', 'Add Sample and config']);
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $tester = TestContainerFactory::createCommandTester('backfill', $storage);
+        self::assertSame(Command::SUCCESS, $tester->execute([
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]));
+
+        $note = $storage->readNote('HEAD', 'config-ref');
+        self::assertNotNull($note?->complexity);
+        self::assertNotNull($note->types);
+    }
 }
