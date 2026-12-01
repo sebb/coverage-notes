@@ -207,9 +207,15 @@ final class FormatterTest extends TestCase
     {
         $coverageBase = new CoverageSummary(
             project: new ItemMetrics(statements: 100, covered: 80, maxCrap: 22.0, crapHotspots: 0),
+            items: [
+                'App\Service\OrderService' => new ItemMetrics(statements: 50, covered: 35),
+            ],
         );
         $coverageCurr = new CoverageSummary(
             project: new ItemMetrics(statements: 100, covered: 86, maxCrap: 14.0, crapHotspots: 0),
+            items: [
+                'App\Service\OrderService' => new ItemMetrics(statements: 50, covered: 41),
+            ],
         );
 
         $complexityBase = new ComplexitySummary(
@@ -292,10 +298,11 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('| Cognitive Complexity | max 10 · avg 2.50 | max 6 · avg 1.83 | 🟢 **max -4 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Cyclomatic Complexity | max 8 · avg 3.00 | max 6 · avg 2.33 | 🟢 **max -2 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Type Coverage | 90.00% | 100.00% (20/20) | 🟢 **+10.00%** |', $markdown);
-        self::assertStringContainsString('#### Complexity Changes', $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Coverage Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Complexity Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
         self::assertStringContainsString('| `App\Service\OrderService` | 6 / 6 | 6 / 8 | 🟢 **cog max -4 · cyc max -2** |', $markdown);
-        self::assertStringContainsString('#### Type Coverage Changes', $markdown);
-        self::assertStringContainsString('| `App\Service\OrderService` | 100.00% | 🟢 **+10.00%** | 20/20 |', $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Type Coverage Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
+        self::assertStringContainsString("| `App\Service\OrderService` | 100.00% | 🟢 **+10.00%** | 20/20 |\n\n</details>", $markdown);
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($qualityDiff, $consoleOutput);
