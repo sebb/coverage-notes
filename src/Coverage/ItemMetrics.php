@@ -37,4 +37,24 @@ final readonly class ItemMetrics
             && $this->maxCrap === $other->maxCrap
             && $this->crapHotspots === $other->crapHotspots;
     }
+
+    public function add(self $other): self
+    {
+        $maxCrap = match (true) {
+            $this->maxCrap === null => $other->maxCrap,
+            $other->maxCrap === null => $this->maxCrap,
+            default => max($this->maxCrap, $other->maxCrap),
+        };
+
+        $crapHotspots = ($this->crapHotspots !== null || $other->crapHotspots !== null)
+            ? ($this->crapHotspots ?? 0) + ($other->crapHotspots ?? 0)
+            : null;
+
+        return new self(
+            statements: $this->statements + $other->statements,
+            covered: $this->covered + $other->covered,
+            maxCrap: $maxCrap,
+            crapHotspots: $crapHotspots,
+        );
+    }
 }

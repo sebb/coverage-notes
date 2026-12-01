@@ -47,13 +47,13 @@ final readonly class CloverParser
             }
 
             if ($metrics->maxCrap !== null) {
-                $projectMaxCrap = $this->maxNullableFloat($projectMaxCrap, $metrics->maxCrap);
+                $projectMaxCrap = max($projectMaxCrap ?? $metrics->maxCrap, $metrics->maxCrap);
                 $projectCrapHotspots = ($projectCrapHotspots ?? 0) + ($metrics->crapHotspots ?? 0);
             }
 
             $key = $this->resolveItemKey($fileNode, $normalizedRoot);
             $items[$key] = isset($items[$key])
-                ? $this->mergeItemMetrics($items[$key], $metrics)
+                ? $items[$key]->add($metrics)
                 : $metrics;
         }
 
@@ -109,29 +109,6 @@ final readonly class CloverParser
             maxCrap: $maxCrap,
             crapHotspots: $hotspots,
         );
-    }
-
-    private function mergeItemMetrics(ItemMetrics $existing, ItemMetrics $incoming): ItemMetrics
-    {
-        $mergedHotspots = ($existing->crapHotspots !== null || $incoming->crapHotspots !== null)
-            ? ($existing->crapHotspots ?? 0) + ($incoming->crapHotspots ?? 0)
-            : null;
-
-        return new ItemMetrics(
-            statements: $existing->statements + $incoming->statements,
-            covered: $existing->covered + $incoming->covered,
-            maxCrap: $this->maxNullableFloat($existing->maxCrap, $incoming->maxCrap),
-            crapHotspots: $mergedHotspots,
-        );
-    }
-
-    private function maxNullableFloat(?float $a, ?float $b): ?float
-    {
-        if ($a === null) {
-            return $b;
-        }
-
-        return $b === null ? $a : max($a, $b);
     }
 
     /**
