@@ -5,15 +5,11 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Command;
 
 use InvalidArgumentException;
-use RuntimeException;
-use Sebb\QualityNotes\Complexity\ComplexitySummary;
-use Sebb\QualityNotes\Coverage\CoverageSummary;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\HistoryEntry;
 use Sebb\QualityNotes\Snapshot\MetricSection;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
-use Sebb\QualityNotes\Types\TypeCoverageSummary;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -59,8 +55,8 @@ final readonly class HistoryCommand
         $storage = $this->storage ?? new GitNotesStorage();
 
         try {
-            if ($fetch && !$storage->fetchNotes($ref, $remote)) {
-                throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".', $remote));
+            if ($fetch) {
+                $storage->fetchNotes($ref, $remote);
             }
 
             $entries = $storage->getHistory($target->limit, $target->revisionRange, $ref);
@@ -76,14 +72,60 @@ final readonly class HistoryCommand
             return Command::SUCCESS;
         }
 
+        $entriesBySha = $this->indexEntriesBySha($entries);
+        [$hasCoverage, $hasComplexity, $hasTypes] = $this->detectVisibleSections($entries);
+
+        $table = new Table($output);
+        $table->setHeaders($this->buildHeaders($hasCoverage, $hasComplexity, $hasTypes));
+
+        /** @var array<string, ?QualitySnapshot> $externalBaselineCache */
+        $externalBaselineCache = [];
+
+        foreach ($entries as $entry) {
+            $table->addRow($this->buildRow(
+                $entry,
+                $hasCoverage,
+                $hasComplexity,
+                $hasTypes,
+                $entriesBySha,
+                $storage,
+                $ref,
+                $externalBaselineCache,
+            ));
+        }
+
+        $table->render();
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * @param list<HistoryEntry> $entries
+     *
+     * @return array<string, HistoryEntry>
+     */
+    private function indexEntriesBySha(array $entries): array
+    {
+        $entriesBySha = [];
+        foreach ($entries as $entry) {
+            $entriesBySha[$entry->commitSha] = $entry;
+        }
+
+        return $entriesBySha;
+    }
+
+    /**
+     * @param list<HistoryEntry> $entries
+     *
+     * @return array{bool, bool, bool}
+     */
+    private function detectVisibleSections(array $entries): array
+    {
         $hasCoverage = false;
         $hasComplexity = false;
         $hasTypes = false;
 
-        /** @var array<string, HistoryEntry> $entriesBySha */
-        $entriesBySha = [];
         foreach ($entries as $entry) {
-            $entriesBySha[$entry->commitSha] = $entry;
             $hasCoverage = $hasCoverage || $entry->snapshot?->coverage !== null;
             $hasComplexity = $hasComplexity || $entry->snapshot?->complexity !== null;
             $hasTypes = $hasTypes || $entry->snapshot?->types !== null;
@@ -93,7 +135,16 @@ final readonly class HistoryCommand
             $hasCoverage = true;
         }
 
+        return [$hasCoverage, $hasComplexity, $hasTypes];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function buildHeaders(bool $hasCoverage, bool $hasComplexity, bool $hasTypes): array
+    {
         $headers = ['Commit', 'Date'];
+
         if ($hasCoverage) {
             $headers[] = 'Coverage';
             $headers[] = $hasComplexity || $hasTypes ? 'Cov Δ' : 'Delta';
@@ -107,89 +158,136 @@ final readonly class HistoryCommand
             $headers[] = 'Types';
             $headers[] = 'Types Δ';
         }
+
         $headers[] = 'Subject';
 
-        $table = new Table($output);
-        $table->setHeaders($headers);
+        return $headers;
+    }
 
-        /** @var array<string, ?QualitySnapshot> $externalBaselineCache */
-        $externalBaselineCache = [];
+    /**
+     * @param array<string, HistoryEntry>     $entriesBySha
+     * @param array<string, ?QualitySnapshot> $externalBaselineCache
+     *
+     * @return list<string>
+     */
+    private function buildRow(
+        HistoryEntry $entry,
+        bool $hasCoverage,
+        bool $hasComplexity,
+        bool $hasTypes,
+        array $entriesBySha,
+        GitNotesStorage $storage,
+        string $ref,
+        array &$externalBaselineCache,
+    ): array {
+        $row = [
+            sprintf('<comment>%s</comment>', $entry->shortSha),
+            $entry->committedAt,
+        ];
 
-        foreach ($entries as $entry) {
-            $row = [
-                sprintf('<comment>%s</comment>', $entry->shortSha),
-                $entry->committedAt,
-            ];
-
-            if ($hasCoverage) {
-                $coverage = $entry->snapshot?->coverage;
-                if ($coverage === null) {
-                    $row[] = '<fg=gray>N/A</>';
-                    $row[] = '<fg=gray>-</>';
-                    $row[] = '<fg=gray>-</>';
-                } else {
-                    $prevSnapshot = $this->findPreviousSnapshot($entry, $entriesBySha, $storage, $ref, MetricSection::Coverage, $externalBaselineCache);
-                    /** @var ?CoverageSummary $prevCoverage */
-                    $prevCoverage = $prevSnapshot?->coverage;
-                    $deltaStr = '<fg=gray>-</>';
-                    if ($prevCoverage !== null) {
-                        $delta = round($coverage->project->percentage - $prevCoverage->project->percentage, 2);
-                        $deltaStr = $this->formatPercentDelta($delta);
-                    }
-
-                    $row[] = sprintf('<options=bold>%.2f%%</>', $coverage->project->percentage);
-                    $row[] = $deltaStr;
-                    $row[] = sprintf('%d/%d', $coverage->project->covered, $coverage->project->statements);
-                }
-            }
-
-            if ($hasComplexity) {
-                $complexity = $entry->snapshot?->complexity;
-                if ($complexity === null) {
-                    $row[] = '<fg=gray>N/A</>';
-                    $row[] = '<fg=gray>-</>';
-                } else {
-                    $prevSnapshot = $this->findPreviousSnapshot($entry, $entriesBySha, $storage, $ref, MetricSection::Complexity, $externalBaselineCache);
-                    /** @var ?ComplexitySummary $prevComplexity */
-                    $prevComplexity = $prevSnapshot?->complexity;
-                    $deltaStr = '<fg=gray>-</>';
-                    if ($prevComplexity !== null) {
-                        $delta = $complexity->project->cognitive->max - $prevComplexity->project->cognitive->max;
-                        $deltaStr = $this->formatIntDelta($delta, lowerIsBetter: true);
-                    }
-
-                    $row[] = sprintf('<options=bold>%d</> / %.2f', $complexity->project->cognitive->max, $complexity->project->cognitive->avg);
-                    $row[] = $deltaStr;
-                }
-            }
-
-            if ($hasTypes) {
-                $types = $entry->snapshot?->types;
-                if ($types === null) {
-                    $row[] = '<fg=gray>N/A</>';
-                    $row[] = '<fg=gray>-</>';
-                } else {
-                    $prevSnapshot = $this->findPreviousSnapshot($entry, $entriesBySha, $storage, $ref, MetricSection::Types, $externalBaselineCache);
-                    /** @var ?TypeCoverageSummary $prevTypes */
-                    $prevTypes = $prevSnapshot?->types;
-                    $deltaStr = '<fg=gray>-</>';
-                    if ($prevTypes !== null) {
-                        $delta = round($types->project->percentage - $prevTypes->project->percentage, 2);
-                        $deltaStr = $this->formatPercentDelta($delta);
-                    }
-
-                    $row[] = sprintf('<options=bold>%.2f%%</>', $types->project->percentage);
-                    $row[] = $deltaStr;
-                }
-            }
-
-            $row[] = $entry->subject;
-            $table->addRow($row);
+        if ($hasCoverage) {
+            array_push($row, ...$this->buildCoverageCells($entry, $entriesBySha, $storage, $ref, $externalBaselineCache));
         }
 
-        $table->render();
+        if ($hasComplexity) {
+            array_push($row, ...$this->buildComplexityCells($entry, $entriesBySha, $storage, $ref, $externalBaselineCache));
+        }
 
-        return Command::SUCCESS;
+        if ($hasTypes) {
+            array_push($row, ...$this->buildTypesCells($entry, $entriesBySha, $storage, $ref, $externalBaselineCache));
+        }
+
+        $row[] = $entry->subject;
+
+        return $row;
+    }
+
+    /**
+     * @param array<string, HistoryEntry>     $entriesBySha
+     * @param array<string, ?QualitySnapshot> $externalBaselineCache
+     *
+     * @return list<string>
+     */
+    private function buildCoverageCells(
+        HistoryEntry $entry,
+        array $entriesBySha,
+        GitNotesStorage $storage,
+        string $ref,
+        array &$externalBaselineCache,
+    ): array {
+        $coverage = $entry->snapshot?->coverage;
+        if ($coverage === null) {
+            return ['<fg=gray>N/A</>', '<fg=gray>-</>', '<fg=gray>-</>'];
+        }
+
+        $prevCoverage = $this->findPreviousSnapshot($entry, $entriesBySha, $storage, $ref, MetricSection::Coverage, $externalBaselineCache)?->coverage;
+        $deltaStr = $prevCoverage !== null
+            ? $this->formatPercentDelta(round($coverage->project->percentage - $prevCoverage->project->percentage, 2))
+            : '<fg=gray>-</>';
+
+        return [
+            sprintf('<options=bold>%.2f%%</>', $coverage->project->percentage),
+            $deltaStr,
+            sprintf('%d/%d', $coverage->project->covered, $coverage->project->statements),
+        ];
+    }
+
+    /**
+     * @param array<string, HistoryEntry>     $entriesBySha
+     * @param array<string, ?QualitySnapshot> $externalBaselineCache
+     *
+     * @return list<string>
+     */
+    private function buildComplexityCells(
+        HistoryEntry $entry,
+        array $entriesBySha,
+        GitNotesStorage $storage,
+        string $ref,
+        array &$externalBaselineCache,
+    ): array {
+        $complexity = $entry->snapshot?->complexity;
+        if ($complexity === null) {
+            return ['<fg=gray>N/A</>', '<fg=gray>-</>'];
+        }
+
+        $prevComplexity = $this->findPreviousSnapshot($entry, $entriesBySha, $storage, $ref, MetricSection::Complexity, $externalBaselineCache)?->complexity;
+        $deltaStr = $prevComplexity !== null
+            ? $this->formatIntDelta($complexity->project->cognitive->max - $prevComplexity->project->cognitive->max, lowerIsBetter: true)
+            : '<fg=gray>-</>';
+
+        return [
+            sprintf('<options=bold>%d</> / %.2f', $complexity->project->cognitive->max, $complexity->project->cognitive->avg),
+            $deltaStr,
+        ];
+    }
+
+    /**
+     * @param array<string, HistoryEntry>     $entriesBySha
+     * @param array<string, ?QualitySnapshot> $externalBaselineCache
+     *
+     * @return list<string>
+     */
+    private function buildTypesCells(
+        HistoryEntry $entry,
+        array $entriesBySha,
+        GitNotesStorage $storage,
+        string $ref,
+        array &$externalBaselineCache,
+    ): array {
+        $types = $entry->snapshot?->types;
+        if ($types === null) {
+            return ['<fg=gray>N/A</>', '<fg=gray>-</>'];
+        }
+
+        $prevTypes = $this->findPreviousSnapshot($entry, $entriesBySha, $storage, $ref, MetricSection::Types, $externalBaselineCache)?->types;
+        $deltaStr = $prevTypes !== null
+            ? $this->formatPercentDelta(round($types->project->percentage - $prevTypes->project->percentage, 2))
+            : '<fg=gray>-</>';
+
+        return [
+            sprintf('<options=bold>%.2f%%</>', $types->project->percentage),
+            $deltaStr,
+        ];
     }
 
     /**

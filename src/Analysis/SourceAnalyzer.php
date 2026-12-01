@@ -16,9 +16,7 @@ use PhpParser\Parser;
 use PhpParser\ParserFactory;
 use PhpToken;
 use RuntimeException;
-use Sebb\QualityNotes\Complexity\ComplexityDistribution;
 use Sebb\QualityNotes\Complexity\ComplexityItemMetrics;
-use Sebb\QualityNotes\Complexity\ComplexityProjectMetrics;
 use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Types\TypeBucket;
 use Sebb\QualityNotes\Types\TypeCoverageMetrics;
@@ -56,31 +54,17 @@ final readonly class SourceAnalyzer
 
         $fileCount = 0;
         $classCount = 0;
-        $totalMethods = 0;
-        $totalNcloc = 0;
-        $totalCyclomatic = 0;
-        $maxCyclomatic = 0;
-        $totalCognitive = 0;
-        $maxCognitive = 0;
-        $cognitiveHotspots = 0;
-
-        /** @var array<string, array{methods: int, ncloc: int, cyclomaticTotal: int, cyclomaticMax: int, cognitiveTotal: int, cognitiveMax: int, cognitiveHotspots: int}> $complexityAccum */
+        $projectAcc = new ComplexityAccumulator();
+        /** @var array<string, ComplexityAccumulator> $complexityAccum */
         $complexityAccum = [];
         /** @var array<string, TypeBucket> $typeItems */
         $typeItems = [];
         $projectTypes = TypeCoverageMetrics::empty();
 
         foreach ($files as $filePath) {
-            $code = file_get_contents($filePath);
-            if ($code === false) {
-                throw new RuntimeException(sprintf('Failed to read PHP source file "%s".', $filePath));
-            }
-
+            $code = $this->readFile($filePath);
             $ast = $this->parseFile($code, $filePath);
             ++$fileCount;
-
-            $ncloc = $this->countNcloc($code);
-            $totalNcloc += $ncloc;
 
             $namedClasses = array_values(array_filter(
                 $this->nodeFinder->findInstanceOf($ast, ClassLike::class),
@@ -90,79 +74,11 @@ final readonly class SourceAnalyzer
 
             $key = $this->resolveItemKey($filePath, $namedClasses, $normalizedRoot);
 
-            $fileMethods = 0;
-            $fileCyclomaticTotal = 0;
-            $fileCyclomaticMax = 0;
-            $fileCognitiveTotal = 0;
-            $fileCognitiveMax = 0;
-            $fileCognitiveHotspots = 0;
+            $fileAcc = $this->analyzeFileComplexity($ast, $this->countNcloc($code));
+            $projectAcc = $projectAcc->add($fileAcc);
 
-            foreach ($this->nodeFinder->findInstanceOf($ast, ClassMethod::class) as $method) {
-                if ($method->stmts === null) {
-                    continue;
-                }
-
-                $cyclomatic = $this->cyclomaticCalculator->calculateMethod($method->stmts);
-                $cognitive = $this->cognitiveCalculator->calculateMethod(
-                    $method->stmts,
-                    $method->name->toString(),
-                    isMethod: true,
-                );
-
-                ++$fileMethods;
-                $fileCyclomaticTotal += $cyclomatic;
-                $fileCyclomaticMax = max($fileCyclomaticMax, $cyclomatic);
-                $fileCognitiveTotal += $cognitive;
-                $fileCognitiveMax = max($fileCognitiveMax, $cognitive);
-                if ($cognitive > ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD) {
-                    ++$fileCognitiveHotspots;
-                }
-            }
-
-            foreach ($this->nodeFinder->findInstanceOf($ast, Function_::class) as $function) {
-                $cyclomatic = $this->cyclomaticCalculator->calculateMethod($function->stmts);
-                $cognitive = $this->cognitiveCalculator->calculateMethod(
-                    $function->stmts,
-                    $function->namespacedName?->toString() ?? $function->name->toString(),
-                    isMethod: false,
-                );
-
-                ++$fileMethods;
-                $fileCyclomaticTotal += $cyclomatic;
-                $fileCyclomaticMax = max($fileCyclomaticMax, $cyclomatic);
-                $fileCognitiveTotal += $cognitive;
-                $fileCognitiveMax = max($fileCognitiveMax, $cognitive);
-                if ($cognitive > ComplexitySummary::COGNITIVE_HOTSPOT_THRESHOLD) {
-                    ++$fileCognitiveHotspots;
-                }
-            }
-
-            $totalMethods += $fileMethods;
-            $totalCyclomatic += $fileCyclomaticTotal;
-            $maxCyclomatic = max($maxCyclomatic, $fileCyclomaticMax);
-            $totalCognitive += $fileCognitiveTotal;
-            $maxCognitive = max($maxCognitive, $fileCognitiveMax);
-            $cognitiveHotspots += $fileCognitiveHotspots;
-
-            if ($fileMethods > 0 || $ncloc > 0) {
-                $existing = $complexityAccum[$key] ?? [
-                    'methods' => 0,
-                    'ncloc' => 0,
-                    'cyclomaticTotal' => 0,
-                    'cyclomaticMax' => 0,
-                    'cognitiveTotal' => 0,
-                    'cognitiveMax' => 0,
-                    'cognitiveHotspots' => 0,
-                ];
-                $complexityAccum[$key] = [
-                    'methods' => $existing['methods'] + $fileMethods,
-                    'ncloc' => $existing['ncloc'] + $ncloc,
-                    'cyclomaticTotal' => $existing['cyclomaticTotal'] + $fileCyclomaticTotal,
-                    'cyclomaticMax' => max($existing['cyclomaticMax'], $fileCyclomaticMax),
-                    'cognitiveTotal' => $existing['cognitiveTotal'] + $fileCognitiveTotal,
-                    'cognitiveMax' => max($existing['cognitiveMax'], $fileCognitiveMax),
-                    'cognitiveHotspots' => $existing['cognitiveHotspots'] + $fileCognitiveHotspots,
-                ];
+            if ($fileAcc->methods > 0 || $fileAcc->ncloc > 0) {
+                $complexityAccum[$key] = ($complexityAccum[$key] ?? new ComplexityAccumulator())->add($fileAcc);
             }
 
             $fileTypes = $this->typeCoverageCalculator->calculateFile($ast);
@@ -176,59 +92,74 @@ final readonly class SourceAnalyzer
             }
         }
 
-        $complexityItems = [];
-        foreach ($complexityAccum as $key => $acc) {
-            $methods = $acc['methods'];
-            $complexityItems[$key] = new ComplexityItemMetrics(
-                methods: $methods,
-                ncloc: $acc['ncloc'],
-                cyclomatic: new ComplexityDistribution(
-                    total: $acc['cyclomaticTotal'],
-                    avg: $methods > 0 ? round($acc['cyclomaticTotal'] / $methods, 2) : 0.0,
-                    max: $acc['cyclomaticMax'],
-                ),
-                cognitive: new ComplexityDistribution(
-                    total: $acc['cognitiveTotal'],
-                    avg: $methods > 0 ? round($acc['cognitiveTotal'] / $methods, 2) : 0.0,
-                    max: $acc['cognitiveMax'],
-                    hotspots: $acc['cognitiveHotspots'],
-                ),
-            );
-        }
-        ksort($complexityItems);
-
         $complexitySummary = new ComplexitySummary(
-            project: new ComplexityProjectMetrics(
-                files: $fileCount,
-                classes: $classCount,
-                methods: $totalMethods,
-                ncloc: $totalNcloc,
-                cyclomatic: new ComplexityDistribution(
-                    total: $totalCyclomatic,
-                    avg: $totalMethods > 0 ? round($totalCyclomatic / $totalMethods, 2) : 0.0,
-                    max: $maxCyclomatic,
-                ),
-                cognitive: new ComplexityDistribution(
-                    total: $totalCognitive,
-                    avg: $totalMethods > 0 ? round($totalCognitive / $totalMethods, 2) : 0.0,
-                    max: $maxCognitive,
-                    hotspots: $cognitiveHotspots,
-                ),
-            ),
-            items: $complexityItems,
+            project: $projectAcc->toProjectMetrics($fileCount, $classCount),
+            items: $this->buildComplexityItems($complexityAccum),
         );
 
         ksort($typeItems);
 
-        $typeSummary = new TypeCoverageSummary(
-            project: $projectTypes,
-            items: $typeItems,
-        );
-
         return new AnalysisResult(
             complexity: $complexitySummary,
-            types: $typeSummary,
+            types: new TypeCoverageSummary(
+                project: $projectTypes,
+                items: $typeItems,
+            ),
         );
+    }
+
+    private function readFile(string $filePath): string
+    {
+        $code = file_get_contents($filePath);
+        if ($code === false) {
+            throw new RuntimeException(sprintf('Failed to read PHP source file "%s".', $filePath));
+        }
+
+        return $code;
+    }
+
+    /**
+     * @param list<Stmt> $ast
+     */
+    private function analyzeFileComplexity(array $ast, int $ncloc): ComplexityAccumulator
+    {
+        $acc = new ComplexityAccumulator(ncloc: $ncloc);
+
+        foreach ($this->nodeFinder->findInstanceOf($ast, ClassMethod::class) as $method) {
+            if ($method->stmts !== null) {
+                $acc = $acc->withCallable(
+                    $this->cyclomaticCalculator->calculateMethod($method->stmts),
+                    $this->cognitiveCalculator->calculateMethod($method->stmts, $method->name->toString(), isMethod: true),
+                );
+            }
+        }
+
+        foreach ($this->nodeFinder->findInstanceOf($ast, Function_::class) as $function) {
+            $name = $function->namespacedName?->toString() ?? $function->name->toString();
+            $acc = $acc->withCallable(
+                $this->cyclomaticCalculator->calculateMethod($function->stmts),
+                $this->cognitiveCalculator->calculateMethod($function->stmts, $name, isMethod: false),
+            );
+        }
+
+        return $acc;
+    }
+
+    /**
+     * @param array<string, ComplexityAccumulator> $complexityAccum
+     *
+     * @return array<string, ComplexityItemMetrics>
+     */
+    private function buildComplexityItems(array $complexityAccum): array
+    {
+        $items = array_map(
+            static fn (ComplexityAccumulator $acc): ComplexityItemMetrics => $acc->toItemMetrics(),
+            $complexityAccum,
+        );
+
+        ksort($items);
+
+        return $items;
     }
 
     /**
@@ -244,39 +175,51 @@ final readonly class SourceAnalyzer
             : null;
 
         foreach ($paths as $rawPath) {
-            $candidate = str_replace('\\', '/', $rawPath);
-            $resolved = ($baseDir !== null && !$this->isAbsolutePath($candidate))
-                ? $baseDir . '/' . ltrim($candidate, '/')
-                : $candidate;
-
-            if (is_file($resolved)) {
-                $real = realpath($resolved) ?: $resolved;
-                $collected[str_replace('\\', '/', $real)] = true;
-                continue;
+            foreach ($this->collectFromPath($rawPath, $baseDir) as $filePath) {
+                $collected[$filePath] = true;
             }
-
-            if (is_dir($resolved)) {
-                $finder = (new Finder())
-                    ->files()
-                    ->in($resolved)
-                    ->name('*.php');
-
-                if (!str_contains('/' . trim($candidate, '/') . '/', '/vendor/')) {
-                    $finder->exclude('vendor');
-                }
-
-                foreach ($finder as $file) {
-                    $real = $file->getRealPath() ?: $file->getPathname();
-                    $collected[str_replace('\\', '/', $real)] = true;
-                }
-                continue;
-            }
-
-            throw new InvalidArgumentException(sprintf('Source path "%s" does not exist.', $rawPath));
         }
 
         $files = array_keys($collected);
         sort($files);
+
+        return $files;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function collectFromPath(string $rawPath, ?string $baseDir): array
+    {
+        $candidate = str_replace('\\', '/', $rawPath);
+        $resolved = ($baseDir !== null && !$this->isAbsolutePath($candidate))
+            ? $baseDir . '/' . ltrim($candidate, '/')
+            : $candidate;
+
+        if (is_file($resolved)) {
+            $real = realpath($resolved) ?: $resolved;
+
+            return [str_replace('\\', '/', $real)];
+        }
+
+        if (!is_dir($resolved)) {
+            throw new InvalidArgumentException(sprintf('Source path "%s" does not exist.', $rawPath));
+        }
+
+        $finder = (new Finder())
+            ->files()
+            ->in($resolved)
+            ->name('*.php');
+
+        if (!str_contains('/' . trim($candidate, '/') . '/', '/vendor/')) {
+            $finder->exclude('vendor');
+        }
+
+        $files = [];
+        foreach ($finder as $file) {
+            $real = $file->getRealPath() ?: $file->getPathname();
+            $files[] = str_replace('\\', '/', $real);
+        }
 
         return $files;
     }

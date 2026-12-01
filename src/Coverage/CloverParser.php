@@ -25,20 +25,7 @@ final readonly class CloverParser
 
     public function parseXml(string $xmlContent, ?string $workspaceRoot = null): CoverageSummary
     {
-        $previousUseErrors = libxml_use_internal_errors(true);
-        try {
-            $xml = simplexml_load_string($xmlContent);
-            if (!$xml instanceof SimpleXMLElement) {
-                throw new InvalidArgumentException('Invalid Clover XML content.');
-            }
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previousUseErrors);
-        }
-
-        if (!isset($xml->project->metrics)) {
-            throw new InvalidArgumentException('Clover XML is missing <project><metrics> element.');
-        }
+        $xml = $this->loadXml($xmlContent);
 
         $projectMetricsNode = $xml->project->metrics;
         $projectStatements = (int) $projectMetricsNode['statements'];
@@ -54,51 +41,20 @@ final readonly class CloverParser
         $fileNodes = $xml->xpath('//file') ?: [];
 
         foreach ($fileNodes as $fileNode) {
-            if (!isset($fileNode->metrics)) {
+            $metrics = $this->extractFileItem($fileNode);
+            if ($metrics === null) {
                 continue;
             }
 
-            $fm = $fileNode->metrics;
-            $statements = (int) $fm['statements'];
-            $covered = (int) $fm['coveredstatements'];
-
-            if ($statements === 0) {
-                continue;
-            }
-
-            [$itemMaxCrap, $itemCrapHotspots] = $this->extractCrapMetrics($fileNode);
-            if ($itemMaxCrap !== null) {
-                $projectMaxCrap = $projectMaxCrap === null ? $itemMaxCrap : max($projectMaxCrap, $itemMaxCrap);
-                $projectCrapHotspots = ($projectCrapHotspots ?? 0) + ($itemCrapHotspots ?? 0);
+            if ($metrics->maxCrap !== null) {
+                $projectMaxCrap = max($projectMaxCrap ?? $metrics->maxCrap, $metrics->maxCrap);
+                $projectCrapHotspots = ($projectCrapHotspots ?? 0) + ($metrics->crapHotspots ?? 0);
             }
 
             $key = $this->resolveItemKey($fileNode, $normalizedRoot);
-
-            if (isset($items[$key])) {
-                $existing = $items[$key];
-                $mergedMaxCrap = match (true) {
-                    $existing->maxCrap === null => $itemMaxCrap,
-                    $itemMaxCrap === null => $existing->maxCrap,
-                    default => max($existing->maxCrap, $itemMaxCrap),
-                };
-                $mergedHotspots = ($existing->crapHotspots !== null || $itemCrapHotspots !== null)
-                    ? ($existing->crapHotspots ?? 0) + ($itemCrapHotspots ?? 0)
-                    : null;
-
-                $items[$key] = new ItemMetrics(
-                    statements: $existing->statements + $statements,
-                    covered: $existing->covered + $covered,
-                    maxCrap: $mergedMaxCrap,
-                    crapHotspots: $mergedHotspots,
-                );
-            } else {
-                $items[$key] = new ItemMetrics(
-                    statements: $statements,
-                    covered: $covered,
-                    maxCrap: $itemMaxCrap,
-                    crapHotspots: $itemCrapHotspots,
-                );
-            }
+            $items[$key] = isset($items[$key])
+                ? $items[$key]->add($metrics)
+                : $metrics;
         }
 
         ksort($items);
@@ -111,6 +67,47 @@ final readonly class CloverParser
                 crapHotspots: $projectCrapHotspots,
             ),
             items: $items,
+        );
+    }
+
+    private function loadXml(string $xmlContent): SimpleXMLElement
+    {
+        $previousUseErrors = libxml_use_internal_errors(true);
+        try {
+            $xml = simplexml_load_string($xmlContent);
+            if (!$xml instanceof SimpleXMLElement) {
+                throw new InvalidArgumentException('Invalid Clover XML content.');
+            }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previousUseErrors);
+        }
+
+        if (!isset($xml->project->metrics)) {
+            throw new InvalidArgumentException('Clover XML is missing <project><metrics> element.');
+        }
+
+        return $xml;
+    }
+
+    private function extractFileItem(SimpleXMLElement $fileNode): ?ItemMetrics
+    {
+        if (!isset($fileNode->metrics)) {
+            return null;
+        }
+
+        $statements = (int) $fileNode->metrics['statements'];
+        if ($statements === 0) {
+            return null;
+        }
+
+        [$maxCrap, $hotspots] = $this->extractCrapMetrics($fileNode);
+
+        return new ItemMetrics(
+            statements: $statements,
+            covered: (int) $fileNode->metrics['coveredstatements'],
+            maxCrap: $maxCrap,
+            crapHotspots: $hotspots,
         );
     }
 

@@ -206,4 +206,34 @@ final class CloverParserTest extends TestCase
             @rmdir($tempDir);
         }
     }
+
+    public function testItemMetricsAddCombinesStatementsAndNullableCrapMetrics(): void
+    {
+        $noCrapA = new ItemMetrics(statements: 10, covered: 8);
+        $noCrapB = new ItemMetrics(statements: 10, covered: 7);
+        $crapLow = new ItemMetrics(statements: 10, covered: 9, maxCrap: 12.5, crapHotspots: 0);
+        $crapHigh = new ItemMetrics(statements: 10, covered: 5, maxCrap: 42.0, crapHotspots: 2);
+
+        $bothNull = $noCrapA->add($noCrapB);
+        self::assertSame(20, $bothNull->statements);
+        self::assertSame(15, $bothNull->covered);
+        self::assertSame(75.0, $bothNull->percentage);
+        self::assertNull($bothNull->maxCrap);
+        self::assertNull($bothNull->crapHotspots);
+
+        $leftNull = $noCrapA->add($crapLow);
+        self::assertSame(12.5, $leftNull->maxCrap);
+        self::assertSame(0, $leftNull->crapHotspots);
+
+        $rightNull = $crapLow->add($noCrapB);
+        self::assertSame(12.5, $rightNull->maxCrap);
+        self::assertSame(0, $rightNull->crapHotspots);
+
+        $bothNonNull = $crapLow->add($crapHigh);
+        self::assertSame(20, $bothNonNull->statements);
+        self::assertSame(14, $bothNonNull->covered);
+        self::assertSame(70.0, $bothNonNull->percentage);
+        self::assertSame(42.0, $bothNonNull->maxCrap);
+        self::assertSame(2, $bothNonNull->crapHotspots);
+    }
 }

@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Command;
 
-use RuntimeException;
-use Sebb\QualityNotes\Analysis\SourceAnalyzer;
-use Sebb\QualityNotes\Coverage\CloverParser;
 use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Snapshot\QualitySnapshot;
+use Sebb\QualityNotes\Snapshot\SnapshotAssembler;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
@@ -23,10 +21,9 @@ use Throwable;
 final readonly class RecordCommand
 {
     public function __construct(
-        private CloverParser $parser = new CloverParser(),
+        private SnapshotAssembler $snapshotAssembler = new SnapshotAssembler(),
         private QualitySerializer $serializer = new QualitySerializer(),
         private ?GitNotesStorage $storage = null,
-        private SourceAnalyzer $sourceAnalyzer = new SourceAnalyzer(),
     ) {
     }
 
@@ -54,28 +51,15 @@ final readonly class RecordCommand
         #[Option(description: 'Print the generated JSON quality note to stdout without writing to Git')]
         bool $dryRun = false,
     ): int {
-        if ($clover === null && $source === []) {
-            $output->writeln('<error>No metric inputs provided. Specify at least one collector option (e.g. --clover=coverage.xml or --source=src).</error>');
-
-            return Command::FAILURE;
-        }
-
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
 
         try {
-            $coverage = $clover !== null ? $this->parser->parseFile($clover, $effectiveWorkspace) : null;
-            $analysis = $source !== [] ? $this->sourceAnalyzer->analyze($source, $effectiveWorkspace) : null;
+            $snapshot = $this->snapshotAssembler->collect($clover, $source, $effectiveWorkspace);
         } catch (Throwable $e) {
             $output->writeln(sprintf('<error>%s</error>', $e->getMessage()));
 
             return Command::FAILURE;
         }
-
-        $snapshot = new QualitySnapshot(
-            coverage: $coverage,
-            complexity: $analysis?->complexity,
-            types: $analysis?->types,
-        );
 
         if ($dryRun) {
             $output->write($this->serializer->serializeSnapshot($snapshot));
@@ -86,31 +70,16 @@ final readonly class RecordCommand
         $storage = $this->storage ?? new GitNotesStorage($effectiveWorkspace, $this->serializer);
 
         try {
-            if ($fetch && !$storage->fetchNotes($ref, $remote)) {
-                throw new RuntimeException(sprintf('Failed to synchronize quality notes from remote "%s".', $remote));
+            if ($fetch) {
+                $storage->fetchNotes($ref, $remote);
             }
 
             $sha = $storage->recordNote($snapshot, $commit, $ref);
 
-            $details = [];
-            if ($coverage !== null) {
-                $details[] = sprintf('coverage %.2f%% (%d/%d statements)', $coverage->project->percentage, $coverage->project->covered, $coverage->project->statements);
-            }
-            if ($analysis !== null) {
-                $details[] = sprintf(
-                    'cognitive max %d / avg %.2f, types %.2f%% (%d/%d)',
-                    $analysis->complexity->project->cognitive->max,
-                    $analysis->complexity->project->cognitive->avg,
-                    $analysis->types->project->percentage,
-                    $analysis->types->project->typed,
-                    $analysis->types->project->total,
-                );
-            }
-
             $output->writeln(sprintf(
                 '<info>Recorded quality note on commit</info> <comment>%s</comment> <info>(%s).</info>',
                 substr($sha, 0, 7),
-                implode('; ', $details),
+                $this->formatRecordedDetails($snapshot),
             ));
 
             if ($push) {
@@ -124,5 +93,28 @@ final readonly class RecordCommand
         }
 
         return Command::SUCCESS;
+    }
+
+    private function formatRecordedDetails(QualitySnapshot $snapshot): string
+    {
+        $details = [];
+
+        if ($snapshot->coverage !== null) {
+            $project = $snapshot->coverage->project;
+            $details[] = sprintf('coverage %.2f%% (%d/%d statements)', $project->percentage, $project->covered, $project->statements);
+        }
+
+        if ($snapshot->complexity !== null && $snapshot->types !== null) {
+            $details[] = sprintf(
+                'cognitive max %d / avg %.2f, types %.2f%% (%d/%d)',
+                $snapshot->complexity->project->cognitive->max,
+                $snapshot->complexity->project->cognitive->avg,
+                $snapshot->types->project->percentage,
+                $snapshot->types->project->typed,
+                $snapshot->types->project->total,
+            );
+        }
+
+        return implode('; ', $details);
     }
 }

@@ -127,7 +127,7 @@ final readonly class QualitySerializer
         ]) . "\n";
     }
 
-    public static function createDefaultSerializer(): Serializer
+    private static function createDefaultSerializer(): Serializer
     {
         $phpDocExtractor = new PhpDocExtractor();
         $reflectionExtractor = new ReflectionExtractor();
