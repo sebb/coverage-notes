@@ -127,7 +127,7 @@ In the default `auto` mode, the action:
 
 ### `.gitlab-ci.yml` Configuration
 
-Using a CI image with PHP 8.4+, Git, Composer, and a coverage driver (`pcov` or `xdebug`) preinstalled (or installing them in `before_script`), download the standalone PHAR (or run `vendor/bin/quality-notes` if installed via Composer), compare coverage on every pipeline, and record coverage notes on pushes to the default branch:
+Using a CI image with PHP 8.4+, Git, Composer, and a coverage driver (`pcov` or `xdebug`) preinstalled (or installing them in `before_script`), download the standalone PHAR (or run `vendor/bin/quality-notes` if installed via Composer), compare quality metrics on every pipeline (or pass `--source=src` alone for AST-only metrics), and record quality notes on pushes to the default branch:
 
 ```yaml
 stages:
@@ -142,35 +142,35 @@ test:
     XDEBUG_MODE: coverage
   before_script:
     - composer install --no-interaction --prefer-dist
-    - curl -fsSL -o /usr/local/bin/quality-notes https://github.com/sebb/quality-notes/releases/download/v0.3.1/quality-notes.phar
+    - curl -fsSL -o /usr/local/bin/quality-notes https://github.com/sebb/quality-notes/releases/latest/download/quality-notes.phar
     - chmod +x /usr/local/bin/quality-notes
   script:
     - vendor/bin/phpunit --coverage-clover=coverage.xml
     - BASE_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_DEFAULT_BRANCH}"
     - git fetch origin "$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
-    - quality-notes compare coverage.xml --base="origin/$BASE_BRANCH" --max-drop=0
+    - quality-notes compare --clover=coverage.xml --source=src --base="origin/$BASE_BRANCH" --max-drop=0
     - |
       if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
         git config user.name "gitlab-ci"
         git config user.email "ci@example.com"
         git remote set-url origin "https://gitlab-ci-token:${GITLAB_TOKEN:-$CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-        quality-notes record coverage.xml --push
+        quality-notes record --clover=coverage.xml --source=src --push
       fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
-### Optional: Merge Request Coverage Comment
+### Optional: Merge Request Quality Comment
 
-To post or update a sticky coverage summary comment on Merge Requests, add a masked `GITLAB_TOKEN` variable with `api` scope (`curl` and `jq` required), generate Markdown output before enforcing thresholds, and publish via the GitLab Notes API:
+To post or update a sticky quality summary comment on Merge Requests, add a masked `GITLAB_TOKEN` variable with `api` scope (`curl` and `jq` required), generate Markdown output before enforcing thresholds, and publish via the GitLab Notes API:
 
 ```yaml
   script:
     - vendor/bin/phpunit --coverage-clover=coverage.xml
     - BASE_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_DEFAULT_BRANCH}"
     - git fetch origin "$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
-    - quality-notes compare coverage.xml --base="origin/$BASE_BRANCH" --format=markdown > coverage-report.md
+    - quality-notes compare --clover=coverage.xml --source=src --base="origin/$BASE_BRANCH" --format=markdown > quality-report.md
     - |
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ] && [ -n "${GITLAB_TOKEN:-}" ]; then
         NOTES_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/notes"
@@ -189,20 +189,20 @@ To post or update a sticky coverage summary comment on Merge Requests, add a mas
           fi
           PAGE=$((PAGE + 1))
         done
-        PAYLOAD="$(jq -Rs --arg marker '<!-- quality-notes-report -->' '{body: ($marker + "\n" + .)}' coverage-report.md)"
+        PAYLOAD="$(jq -Rs --arg marker '<!-- quality-notes-report -->' '{body: ($marker + "\n" + .)}' quality-report.md)"
         if [ -n "$NOTE_ID" ]; then
           curl -fsSL -X PUT -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" -H "Content-Type: application/json" -d "$PAYLOAD" "${NOTES_URL}/${NOTE_ID}" > /dev/null
         else
           curl -fsSL -X POST -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" -H "Content-Type: application/json" -d "$PAYLOAD" "$NOTES_URL" > /dev/null
         fi
       fi
-    - quality-notes compare coverage.xml --base="origin/$BASE_BRANCH" --no-fetch --max-drop=0
+    - quality-notes compare --clover=coverage.xml --source=src --base="origin/$BASE_BRANCH" --no-fetch --max-drop=0
     - |
       if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
         git config user.name "gitlab-ci"
         git config user.email "ci@example.com"
         git remote set-url origin "https://gitlab-ci-token:${GITLAB_TOKEN:-$CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-        quality-notes record coverage.xml --push
+        quality-notes record --clover=coverage.xml --source=src --push
       fi
 ```
 
