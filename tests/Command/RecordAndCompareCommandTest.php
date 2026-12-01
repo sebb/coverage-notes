@@ -826,6 +826,67 @@ PHP);
         self::assertStringContainsString('does not exist or is not readable', $compareTester->getErrorOutput());
     }
 
+    public function testDiscoversRepoRootConfigFromSubdirectoryAndResolvesSubdirectoryConfigSources(): void
+    {
+        mkdir($this->git->repoDir . '/src', 0777, true);
+        mkdir($this->git->repoDir . '/build', 0777, true);
+        mkdir($this->git->repoDir . '/config', 0777, true);
+
+        file_put_contents($this->git->repoDir . '/src/DemoService.php', "<?php\nnamespace App\\Service;\nfinal class DemoService {}\n");
+        $this->git->runGit(['add', 'src/DemoService.php']);
+        $this->git->runGit(['commit', '-m', 'Add DemoService']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        file_put_contents($this->git->repoDir . '/build/base.xml', $this->buildCloverXml(20, 18));
+        file_put_contents($this->git->repoDir . '/quality-notes.json', json_encode([
+            'clover' => 'build/base.xml',
+            'source' => ['src'],
+            'base-branch' => 'main',
+        ], JSON_THROW_ON_ERROR));
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $originalCwd = getcwd();
+        self::assertIsString($originalCwd);
+
+        try {
+            // Running from a subdirectory without --workspace still discovers repo-root quality-notes.json
+            chdir($this->git->repoDir . '/src');
+            self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
+                '--no-fetch' => true,
+            ]));
+            self::assertNotNull($storage->readNote('HEAD'));
+
+            $this->git->runGit(['checkout', '-b', 'feat/subdir-config']);
+            file_put_contents($this->git->repoDir . '/build/head.xml', $this->buildCloverXml(20, 16));
+
+            $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
+            $subdirDefaultExit = $compareTester->execute([
+                '--no-fetch' => true,
+            ], ['capture_stderr_separately' => true]);
+            self::assertSame(Command::SUCCESS, $subdirDefaultExit);
+            self::assertStringContainsString('Test Coverage:', $compareTester->getDisplay());
+
+            // Subdirectory config with relative clover and source paths resolves both against the config directory
+            file_put_contents($this->git->repoDir . '/config/sub.json', json_encode([
+                'clover' => '../build/head.xml',
+                'source' => ['../src'],
+                'base-branch' => 'main',
+                'gates' => ['max-drop' => 0],
+            ], JSON_THROW_ON_ERROR));
+
+            chdir($this->git->repoDir . '/config');
+            $subdirExplicitExit = $compareTester->execute([
+                '--config' => 'sub.json',
+                '--workspace' => $this->git->repoDir,
+                '--no-fetch' => true,
+            ], ['capture_stderr_separately' => true]);
+            self::assertSame(Command::FAILURE, $subdirExplicitExit);
+            self::assertStringContainsString('exceeds the maximum allowed drop of 0.00%', $compareTester->getErrorOutput());
+        } finally {
+            chdir($originalCwd);
+        }
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML

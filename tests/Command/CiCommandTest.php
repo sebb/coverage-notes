@@ -299,14 +299,18 @@ final class CiCommandTest extends TestCase
         $storage = TestContainerFactory::createStorage($this->git->repoDir);
         $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
 
-        // --mode=record works even when config defines gitlab-codequality / markdown-out / gates
-        self::assertSame(Command::SUCCESS, $ciTester->execute([
+        // --mode=record warns when config defines report outputs and writes nothing
+        $recordExit = $ciTester->execute([
             '--config' => $configFile,
             '--workspace' => $this->git->repoDir,
             '--mode' => 'record',
             '--no-fetch' => true,
             '--push' => true,
-        ]));
+        ], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::SUCCESS, $recordExit);
+        self::assertStringContainsString('Ignoring configured report output(s) (markdown-out, gitlab-codequality) in --mode=record.', $ciTester->getErrorOutput());
+        self::assertFileDoesNotExist($this->git->rootDir . '/ci-artifacts/gl.json');
+        self::assertFileDoesNotExist($this->git->rootDir . '/ci-artifacts/report.md');
 
         $this->git->runGit(['checkout', '-b', 'feat/ci-config']);
         file_put_contents($baseClover, $this->buildCloverXml(100, 80));
@@ -331,6 +335,45 @@ final class CiCommandTest extends TestCase
             '--max-drop' => '20',
         ], ['capture_stderr_separately' => true]);
         self::assertSame(Command::SUCCESS, $passExit);
+    }
+
+    public function testActionYmlLeavesStrategyRefRemoteEmptySoConfigValuesApply(): void
+    {
+        $actionYml = file_get_contents(dirname(__DIR__, 2) . '/action.yml');
+        self::assertIsString($actionYml);
+        self::assertMatchesRegularExpression('/^\s+strategy:\n\s+description:.*\n\s+required: false\n\s+default: \'\'/m', $actionYml);
+        self::assertMatchesRegularExpression('/^\s+ref:\n\s+description:.*\n\s+required: false\n\s+default: \'\'/m', $actionYml);
+        self::assertMatchesRegularExpression('/^\s+remote:\n\s+description:.*\n\s+required: false\n\s+default: \'\'/m', $actionYml);
+        self::assertStringContainsString('if [ -n "$STRATEGY" ]; then', $actionYml);
+        self::assertStringContainsString('if [ -n "$NOTES_REF" ]; then', $actionYml);
+        self::assertStringContainsString('if [ -n "$REMOTE" ]; then', $actionYml);
+
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Add Sample']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $clover = $this->git->repoDir . '/coverage.xml';
+        file_put_contents($clover, $this->buildCloverXml(100, 90));
+        $configFile = $this->git->repoDir . '/custom.json';
+        file_put_contents($configFile, json_encode([
+            'clover' => 'coverage.xml',
+            'ref' => 'action-custom-ref',
+            'strategy' => 'direct',
+        ], JSON_THROW_ON_ERROR));
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
+        self::assertSame(Command::SUCCESS, $ciTester->execute([
+            '--config' => $configFile,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'record',
+            '--no-fetch' => true,
+            '--no-push' => true,
+        ]));
+
+        self::assertNotNull($storage->readNote('HEAD', 'action-custom-ref'));
+        self::assertNull($storage->readNote('HEAD', 'quality'));
     }
 
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void

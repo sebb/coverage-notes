@@ -41,9 +41,9 @@ final readonly class HistoryCommand
         ?string $branch = null,
         #[Option(description: 'Path to a quality-notes JSON configuration file')]
         ?string $config = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
         ?string $ref = null,
-        #[Option(description: 'Git remote name for fetching notes')]
+        #[Option(description: 'Git remote name for fetching notes (default: "origin")')]
         ?string $remote = null,
         #[Option(description: 'Fetch quality notes from the remote before inspecting history')]
         bool $fetch = true,
@@ -52,7 +52,7 @@ final readonly class HistoryCommand
 
         try {
             $target = HistoryTarget::resolve($range, $branch, $limit);
-            $projectConfig = $this->configLoader->load($config, $storage->getRepositoryRoot());
+            $projectConfig = $this->configLoader->loadForStorage($config, $storage);
             $effectiveRef = $projectConfig->resolveRef($ref);
             $effectiveRemote = $projectConfig->resolveRemote($remote);
 

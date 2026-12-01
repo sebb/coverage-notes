@@ -11,6 +11,7 @@ use Sebb\QualityNotes\Config\ProjectConfig;
 use Sebb\QualityNotes\Config\ProjectConfigLoader;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Tests\Support\TestContainerFactory;
 
 final class ProjectConfigLoaderTest extends TestCase
 {
@@ -81,7 +82,7 @@ final class ProjectConfigLoaderTest extends TestCase
         self::assertSame('/cli/clover.xml', $config->resolveClover('/cli/clover.xml'));
         self::assertSame('build/coverage.xml', $config->resolveBackfillClover(null));
         self::assertSame('cli.xml', $config->resolveBackfillClover('cli.xml'));
-        self::assertSame(['src', 'lib'], $config->resolveSource([]));
+        self::assertSame([$realBase . '/src', $realBase . '/lib'], $config->resolveSource([]));
         self::assertSame(['app'], $config->resolveSource(['app']));
         self::assertSame('custom-notes', $config->resolveRef(null));
         self::assertSame('cli-ref', $config->resolveRef('cli-ref'));
@@ -90,6 +91,7 @@ final class ProjectConfigLoaderTest extends TestCase
         self::assertSame('develop', $config->resolveBaseBranch(null));
         self::assertSame('main', $config->resolveBaseBranch('main'));
         self::assertSame('upstream/develop', $config->resolveCompareBase(null, 'upstream'));
+        self::assertSame('upstream/main', (new ProjectConfig())->resolveCompareBase(null, 'upstream'));
         self::assertSame('origin/release', $config->resolveCompareBase('origin/release', 'upstream'));
         self::assertSame(BaselineResolutionStrategy::Direct, $config->resolveStrategy(null));
         self::assertSame(BaselineResolutionStrategy::MergeBase, $config->resolveStrategy(BaselineResolutionStrategy::MergeBase));
@@ -183,6 +185,17 @@ final class ProjectConfigLoaderTest extends TestCase
         (new ProjectConfigLoader())->load(workspaceRoot: $this->tempDir);
     }
 
+    public function testLoadForStorageFallsBackToWorkspaceRootOutsideGitRepository(): void
+    {
+        file_put_contents($this->tempDir . '/' . ProjectConfig::DEFAULT_FILENAME, '{"clover": "cov.xml"}');
+        $storage = TestContainerFactory::createStorage($this->tempDir . '/nonexistent-workdir');
+
+        $config = (new ProjectConfigLoader())->loadForStorage(null, $storage, $this->tempDir);
+        $realBase = realpath($this->tempDir) ?: $this->tempDir;
+
+        self::assertSame($realBase . '/cov.xml', $config->resolveClover(null));
+    }
+
     public function testThrowsForUnknownTopLevelKey(): void
     {
         file_put_contents($this->tempDir . '/' . ProjectConfig::DEFAULT_FILENAME, '{"unknown": true}');
@@ -220,7 +233,9 @@ final class ProjectConfigLoaderTest extends TestCase
     public static function provideInvalidFieldPayloads(): iterable
     {
         yield 'empty clover string' => ['{"clover": ""}', 'Configuration key "clover"'];
-        yield 'numeric key' => ['{"1": "src"}', 'must contain a JSON object with string keys'];
+        yield 'empty array root' => ['[]', 'must contain a JSON object at the root'];
+        yield 'numeric key' => ['{"1": "src"}', 'Unknown key "1" in configuration'];
+        yield 'empty array gates' => ['{"gates": []}', 'Configuration key "gates" in'];
         yield 'non-string ref' => ['{"ref": 123}', 'Configuration key "ref"'];
         yield 'empty source array' => ['{"source": []}', 'non-empty array of strings'];
         yield 'non-list source' => ['{"source": {"a": "src"}}', 'non-empty array of strings'];

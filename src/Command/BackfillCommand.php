@@ -50,15 +50,15 @@ final readonly class BackfillCommand
         array $source = [],
         #[Option(description: 'Shell command to generate the Clover XML file in the worktree (defaults to PHPUnit when --source is not used)', shortcut: 'c')]
         ?string $command = null,
-        #[Option(description: 'Relative path to the Clover XML file generated inside the worktree')]
+        #[Option(description: 'Relative path to the Clover XML file generated inside the worktree (default: "coverage.xml")')]
         ?string $clover = null,
         #[Option(description: 'Recompute and overwrite commits that already have the requested quality sections', shortcut: 'f')]
         bool $force = false,
         #[Option(description: 'Path to a quality-notes JSON configuration file')]
         ?string $config = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
         ?string $ref = null,
-        #[Option(description: 'Git remote name for fetching and pushing notes')]
+        #[Option(description: 'Git remote name for fetching and pushing notes (default: "origin")')]
         ?string $remote = null,
         #[Option(description: 'Fetch quality notes from the remote before backfilling')]
         bool $fetch = true,

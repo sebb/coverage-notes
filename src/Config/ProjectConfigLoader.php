@@ -8,6 +8,9 @@ use InvalidArgumentException;
 use JsonException;
 use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
+use Sebb\QualityNotes\Git\GitNotesStorage;
+use stdClass;
+use Throwable;
 
 final readonly class ProjectConfigLoader
 {
@@ -36,6 +39,20 @@ final readonly class ProjectConfigLoader
         'max-type-coverage-drop',
         'new-file-coverage-threshold',
     ];
+
+    public function loadForStorage(
+        ?string $explicitPath,
+        GitNotesStorage $storage,
+        ?string $fallbackWorkspaceRoot = null,
+    ): ProjectConfig {
+        try {
+            $searchRoot = $storage->getRepositoryRoot();
+        } catch (Throwable) {
+            $searchRoot = $fallbackWorkspaceRoot;
+        }
+
+        return $this->load($explicitPath, $searchRoot);
+    }
 
     public function load(?string $explicitPath = null, ?string $workspaceRoot = null): ProjectConfig
     {
@@ -90,7 +107,7 @@ final readonly class ProjectConfigLoader
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<mixed, mixed>
      */
     private function decodeConfigFile(string $configPath): array
     {
@@ -100,24 +117,16 @@ final readonly class ProjectConfigLoader
         }
 
         try {
-            $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            $decoded = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new InvalidArgumentException(sprintf('Invalid JSON in configuration file "%s": %s', $configPath, $e->getMessage()), 0, $e);
         }
 
-        if (!is_array($decoded) || ($decoded !== [] && array_is_list($decoded))) {
+        if (!$decoded instanceof stdClass) {
             throw new InvalidArgumentException(sprintf('Configuration file "%s" must contain a JSON object at the root.', $configPath));
         }
 
-        $result = [];
-        foreach ($decoded as $key => $value) {
-            if (!is_string($key)) {
-                throw new InvalidArgumentException(sprintf('Configuration file "%s" must contain a JSON object with string keys.', $configPath));
-            }
-            $result[$key] = $value;
-        }
-
-        return $result;
+        return get_object_vars($decoded);
     }
 
     /**
@@ -187,21 +196,22 @@ final readonly class ProjectConfigLoader
 
     private function parseGates(mixed $value, string $configPath): QualityGates
     {
-        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+        if (!$value instanceof stdClass) {
             throw new InvalidArgumentException(sprintf('Configuration key "gates" in "%s" must be a JSON object.', $configPath));
         }
 
-        $this->assertAllowedKeys($value, self::ALLOWED_GATE_KEYS, $configPath, 'gates');
+        $vars = get_object_vars($value);
+        $this->assertAllowedKeys($vars, self::ALLOWED_GATE_KEYS, $configPath, 'gates');
 
         return new QualityGates(
-            failUnder: $this->parsePercentage($value['fail-under'] ?? null, 'gates.fail-under', $configPath),
-            maxDrop: $this->parsePercentage($value['max-drop'] ?? null, 'gates.max-drop', $configPath),
-            maxCrap: $this->parseNonNegativeFloat($value['max-crap'] ?? null, 'gates.max-crap', $configPath),
-            maxCognitiveComplexity: $this->parseNonNegativeInt($value['max-cognitive-complexity'] ?? null, 'gates.max-cognitive-complexity', $configPath),
-            maxComplexityIncrease: $this->parseNonNegativeInt($value['max-complexity-increase'] ?? null, 'gates.max-complexity-increase', $configPath),
-            minTypeCoverage: $this->parsePercentage($value['min-type-coverage'] ?? null, 'gates.min-type-coverage', $configPath),
-            maxTypeCoverageDrop: $this->parsePercentage($value['max-type-coverage-drop'] ?? null, 'gates.max-type-coverage-drop', $configPath),
-            newFileCoverageThreshold: $this->parsePercentage($value['new-file-coverage-threshold'] ?? null, 'gates.new-file-coverage-threshold', $configPath),
+            failUnder: $this->parsePercentage($vars['fail-under'] ?? null, 'gates.fail-under', $configPath),
+            maxDrop: $this->parsePercentage($vars['max-drop'] ?? null, 'gates.max-drop', $configPath),
+            maxCrap: $this->parseNonNegativeFloat($vars['max-crap'] ?? null, 'gates.max-crap', $configPath),
+            maxCognitiveComplexity: $this->parseNonNegativeInt($vars['max-cognitive-complexity'] ?? null, 'gates.max-cognitive-complexity', $configPath),
+            maxComplexityIncrease: $this->parseNonNegativeInt($vars['max-complexity-increase'] ?? null, 'gates.max-complexity-increase', $configPath),
+            minTypeCoverage: $this->parsePercentage($vars['min-type-coverage'] ?? null, 'gates.min-type-coverage', $configPath),
+            maxTypeCoverageDrop: $this->parsePercentage($vars['max-type-coverage-drop'] ?? null, 'gates.max-type-coverage-drop', $configPath),
+            newFileCoverageThreshold: $this->parsePercentage($vars['new-file-coverage-threshold'] ?? null, 'gates.new-file-coverage-threshold', $configPath),
         );
     }
 

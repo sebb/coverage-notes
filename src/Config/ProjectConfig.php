@@ -46,7 +46,18 @@ final readonly class ProjectConfig
      */
     public function resolveSource(array $cliSource): array
     {
-        return $cliSource !== [] ? $cliSource : ($this->source ?? []);
+        if ($cliSource !== []) {
+            return $cliSource;
+        }
+
+        if ($this->source === null) {
+            return [];
+        }
+
+        return array_map(
+            fn (string $entry): string => $this->resolveRelativeToBase($entry) ?? $entry,
+            $this->source,
+        );
     }
 
     public function resolveRef(?string $cliRef): string
@@ -66,15 +77,7 @@ final readonly class ProjectConfig
 
     public function resolveCompareBase(?string $cliBase, string $effectiveRemote): string
     {
-        if ($cliBase !== null) {
-            return $cliBase;
-        }
-
-        if ($this->baseBranch !== null) {
-            return sprintf('%s/%s', $effectiveRemote, $this->baseBranch);
-        }
-
-        return 'origin/main';
+        return $cliBase ?? sprintf('%s/%s', $effectiveRemote, $this->baseBranch ?? 'main');
     }
 
     public function resolveStrategy(?BaselineResolutionStrategy $cliStrategy): BaselineResolutionStrategy

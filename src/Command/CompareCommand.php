@@ -50,17 +50,17 @@ final readonly class CompareCommand
         ?string $clover = null,
         #[Option(description: 'PHP source file or directory to analyze for complexity and type coverage (repeatable)')]
         array $source = [],
-        #[Option(description: 'Base branch or commit reference to compare against', shortcut: 'b')]
+        #[Option(description: 'Base branch or commit reference to compare against (default: "<remote>/main")', shortcut: 'b')]
         ?string $base = null,
-        #[Option(description: 'Baseline resolution strategy: "merge-base" or "direct"', shortcut: 's')]
+        #[Option(description: 'Baseline resolution strategy: "merge-base" or "direct" (default: "merge-base")', shortcut: 's')]
         ?BaselineResolutionStrategy $strategy = null,
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
         #[Option(description: 'Path to a quality-notes JSON configuration file')]
         ?string $config = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
         ?string $ref = null,
-        #[Option(description: 'Git remote name for fetching notes')]
+        #[Option(description: 'Git remote name for fetching notes (default: "origin")')]
         ?string $remote = null,
         #[Option(description: 'Fetch quality notes from the remote before comparing')]
         bool $fetch = true,
@@ -87,9 +87,10 @@ final readonly class CompareCommand
     ): int {
         $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
+        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
-            $projectConfig = $this->configLoader->load($config, $effectiveWorkspace);
+            $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
             $effectiveSource = $projectConfig->resolveSource($source);
             $effectiveRemote = $projectConfig->resolveRemote($remote);
@@ -114,8 +115,6 @@ final readonly class CompareCommand
 
             return Command::FAILURE;
         }
-
-        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
             if ($fetch) {

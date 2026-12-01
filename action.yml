@@ -28,9 +28,9 @@ inputs:
     required: false
     default: ''
   strategy:
-    description: 'Baseline resolution strategy: "merge-base" or "direct"'
+    description: 'Baseline resolution strategy: "merge-base" or "direct" (defaults to config or "merge-base")'
     required: false
-    default: 'merge-base'
+    default: ''
   fail-under:
     description: 'Minimum required overall coverage percentage (optional)'
     required: false
@@ -64,13 +64,13 @@ inputs:
     required: false
     default: ''
   ref:
-    description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)'
+    description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality; defaults to config or "quality")'
     required: false
-    default: 'quality'
+    default: ''
   remote:
-    description: 'Git remote name'
+    description: 'Git remote name (defaults to config or "origin")'
     required: false
-    default: 'origin'
+    default: ''
   push:
     description: 'Push the recorded Git note back to the remote repository ("true" or "false")'
     required: false
@@ -126,10 +126,19 @@ runs:
         ARGS=(
           --mode="$MODE"
           --provider=github
-          --strategy="$STRATEGY"
-          --ref="$NOTES_REF"
-          --remote="$REMOTE"
         )
+
+        if [ -n "$STRATEGY" ]; then
+          ARGS+=(--strategy="$STRATEGY")
+        fi
+
+        if [ -n "$NOTES_REF" ]; then
+          ARGS+=(--ref="$NOTES_REF")
+        fi
+
+        if [ -n "$REMOTE" ]; then
+          ARGS+=(--remote="$REMOTE")
+        fi
 
         if [ -n "$BASE_BRANCH" ]; then
           ARGS+=(--base-branch="$BASE_BRANCH")

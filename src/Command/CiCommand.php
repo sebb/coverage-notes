@@ -73,15 +73,15 @@ final readonly class CiCommand
         CiProvider $provider = CiProvider::Auto,
         #[Option(description: 'Base branch name to compare against and record on in auto mode', shortcut: 'b')]
         ?string $baseBranch = null,
-        #[Option(description: 'Baseline resolution strategy: "merge-base" or "direct"', shortcut: 's')]
+        #[Option(description: 'Baseline resolution strategy: "merge-base" or "direct" (default: "merge-base")', shortcut: 's')]
         ?BaselineResolutionStrategy $strategy = null,
         #[Option(description: 'Workspace root path to strip from relative file paths (defaults to current working directory)', shortcut: 'w')]
         ?string $workspace = null,
         #[Option(description: 'Path to a quality-notes JSON configuration file')]
         ?string $config = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
         ?string $ref = null,
-        #[Option(description: 'Git remote name for fetching and pushing notes')]
+        #[Option(description: 'Git remote name for fetching and pushing notes (default: "origin")')]
         ?string $remote = null,
         #[Option(description: 'Fetch base branch and quality notes from the remote before comparing/recording')]
         bool $fetch = true,
@@ -113,12 +113,13 @@ final readonly class CiCommand
         $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
         $shouldCompare = $mode === CiMode::Auto || $mode === CiMode::Compare;
+        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
             if (!$shouldCompare && $gitlabCodequality !== null) {
                 throw new InvalidArgumentException('--gitlab-codequality cannot be used with --mode=record.');
             }
-            $projectConfig = $this->configLoader->load($config, $effectiveWorkspace);
+            $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
             $effectiveSource = $projectConfig->resolveSource($source);
             $effectiveRemote = $projectConfig->resolveRemote($remote);
@@ -149,8 +150,8 @@ final readonly class CiCommand
 
         $context = $this->contextResolver->resolve($provider, $effectiveBaseBranch, remote: $effectiveRemote);
         $shouldRecord = $mode === CiMode::Record || ($mode === CiMode::Auto && $context->isDefaultBranchPush);
-        $storage = $this->storageFactory->create($effectiveWorkspace);
         $remoteAuth = $context->buildGitRemoteAuth($storage->getRemoteUrl($effectiveRemote));
+        $this->warnIgnoredRecordOutputs($shouldCompare, $effectiveMarkdownOut, $effectiveGitlabCodequality, $context->provider, $errorOutput);
 
         try {
             if ($shouldCompare) {
@@ -361,6 +362,31 @@ final readonly class CiCommand
                 remoteAuth: $remoteAuth,
             );
             $output->writeln(sprintf('<info>Pushed refs/notes/%s to %s.</info>', ltrim($ref, '/'), $remote));
+        }
+    }
+
+    private function warnIgnoredRecordOutputs(
+        bool $shouldCompare,
+        ?string $markdownOut,
+        ?string $gitlabCodequality,
+        CiProvider $provider,
+        OutputInterface $errorOutput,
+    ): void {
+        if ($shouldCompare) {
+            return;
+        }
+
+        $ignored = array_values(array_filter([
+            $markdownOut !== null ? 'markdown-out' : null,
+            $gitlabCodequality !== null ? 'gitlab-codequality' : null,
+        ]));
+
+        if ($ignored !== []) {
+            $this->writeWarning(
+                $errorOutput,
+                $provider,
+                sprintf('Ignoring configured report output(s) (%s) in --mode=record.', implode(', ', $ignored)),
+            );
         }
     }
 

@@ -43,9 +43,9 @@ final readonly class RecordCommand
         ?string $workspace = null,
         #[Option(description: 'Path to a quality-notes JSON configuration file')]
         ?string $config = null,
-        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality)')]
+        #[Option(description: 'Git notes ref namespace (e.g. "quality" for refs/notes/quality, default: "quality")')]
         ?string $ref = null,
-        #[Option(description: 'Git remote name for fetching and pushing notes')]
+        #[Option(description: 'Git remote name for fetching and pushing notes (default: "origin")')]
         ?string $remote = null,
         #[Option(description: 'Fetch existing quality notes from the remote before recording')]
         bool $fetch = true,
@@ -55,9 +55,10 @@ final readonly class RecordCommand
         bool $dryRun = false,
     ): int {
         $effectiveWorkspace = $workspace ?? (getcwd() ?: null);
+        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
-            $projectConfig = $this->configLoader->load($config, $effectiveWorkspace);
+            $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
             $effectiveSource = $projectConfig->resolveSource($source);
             $effectiveRef = $projectConfig->resolveRef($ref);
@@ -74,8 +75,6 @@ final readonly class RecordCommand
 
             return Command::SUCCESS;
         }
-
-        $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
             if ($fetch) {
