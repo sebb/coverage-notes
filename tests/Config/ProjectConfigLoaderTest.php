@@ -59,19 +59,19 @@ final class ProjectConfigLoaderTest extends TestCase
             'source' => ['src', 'lib'],
             'ref' => 'custom-notes',
             'remote' => 'upstream',
-            'base-branch' => 'develop',
+            'baseBranch' => 'develop',
             'strategy' => 'direct',
-            'gitlab-codequality' => 'build/gl-cq.json',
-            'markdown-out' => 'build/report.md',
+            'gitlabCodequality' => 'build/gl-cq.json',
+            'markdownOut' => 'build/report.md',
             'gates' => [
-                'fail-under' => 85,
-                'max-drop' => 0.5,
-                'max-crap' => 25,
-                'max-cognitive-complexity' => 15,
-                'max-complexity-increase' => 2,
-                'min-type-coverage' => 95.5,
-                'max-type-coverage-drop' => 1,
-                'new-file-coverage-threshold' => 70,
+                'failUnder' => 85,
+                'maxDrop' => 0.5,
+                'maxCrap' => 25,
+                'maxCognitiveComplexity' => 15,
+                'maxComplexityIncrease' => 2,
+                'minTypeCoverage' => 95.5,
+                'maxTypeCoverageDrop' => 1,
+                'newFileCoverageThreshold' => 70,
             ],
         ], JSON_THROW_ON_ERROR));
 
@@ -241,14 +241,14 @@ final class ProjectConfigLoaderTest extends TestCase
         yield 'non-list source' => ['{"source": {"a": "src"}}', 'non-empty array of strings'];
         yield 'empty source entry' => ['{"source": [""]}', 'must contain only non-empty strings'];
         yield 'invalid strategy' => ['{"strategy": "invalid"}', 'must be "merge-base" or "direct"'];
-        yield 'non-object gates' => ['{"gates": ["fail-under"]}', 'must be a JSON object'];
-        yield 'non-numeric percentage' => ['{"gates": {"max-drop": "0"}}', 'must be a number between 0 and 100'];
-        yield 'percentage above 100' => ['{"gates": {"fail-under": 101}}', 'must be between 0 and 100'];
-        yield 'negative percentage' => ['{"gates": {"max-drop": -1}}', 'must be between 0 and 100'];
-        yield 'non-numeric max-crap' => ['{"gates": {"max-crap": "30"}}', 'must be a non-negative number'];
-        yield 'negative max-crap' => ['{"gates": {"max-crap": -0.1}}', 'must be greater than or equal to 0'];
-        yield 'float cognitive complexity' => ['{"gates": {"max-cognitive-complexity": 15.5}}', 'must be a non-negative integer'];
-        yield 'negative complexity increase' => ['{"gates": {"max-complexity-increase": -1}}', 'must be a non-negative integer'];
+        yield 'non-object gates' => ['{"gates": ["failUnder"]}', 'must be a JSON object'];
+        yield 'non-numeric percentage' => ['{"gates": {"maxDrop": "0"}}', 'must be a number between 0 and 100'];
+        yield 'percentage above 100' => ['{"gates": {"failUnder": 101}}', 'must be between 0 and 100'];
+        yield 'negative percentage' => ['{"gates": {"maxDrop": -1}}', 'must be between 0 and 100'];
+        yield 'non-numeric maxCrap' => ['{"gates": {"maxCrap": "30"}}', 'must be a non-negative number'];
+        yield 'negative maxCrap' => ['{"gates": {"maxCrap": -0.1}}', 'must be greater than or equal to 0'];
+        yield 'float cognitive complexity' => ['{"gates": {"maxCognitiveComplexity": 15.5}}', 'must be a non-negative integer'];
+        yield 'negative complexity increase' => ['{"gates": {"maxComplexityIncrease": -1}}', 'must be a non-negative integer'];
     }
 
     private function removeDirectory(string $dir): void

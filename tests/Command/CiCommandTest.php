@@ -288,11 +288,11 @@ final class CiCommandTest extends TestCase
         file_put_contents($configFile, json_encode([
             'clover' => $baseClover,
             'source' => [$this->git->repoDir . '/Sample.php'],
-            'base-branch' => 'main',
-            'gitlab-codequality' => $this->git->rootDir . '/ci-artifacts/gl.json',
-            'markdown-out' => $this->git->rootDir . '/ci-artifacts/report.md',
+            'baseBranch' => 'main',
+            'gitlabCodequality' => $this->git->rootDir . '/ci-artifacts/gl.json',
+            'markdownOut' => $this->git->rootDir . '/ci-artifacts/report.md',
             'gates' => [
-                'max-drop' => 0,
+                'maxDrop' => 0,
             ],
         ], JSON_THROW_ON_ERROR));
 
@@ -308,7 +308,7 @@ final class CiCommandTest extends TestCase
             '--push' => true,
         ], ['capture_stderr_separately' => true]);
         self::assertSame(Command::SUCCESS, $recordExit);
-        self::assertStringContainsString('Ignoring configured report output(s) (markdown-out, gitlab-codequality) in --mode=record.', $ciTester->getErrorOutput());
+        self::assertStringContainsString('Ignoring configured report output(s) (markdownOut, gitlabCodequality) in --mode=record.', $ciTester->getErrorOutput());
         self::assertFileDoesNotExist($this->git->rootDir . '/ci-artifacts/gl.json');
         self::assertFileDoesNotExist($this->git->rootDir . '/ci-artifacts/report.md');
 

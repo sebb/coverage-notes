@@ -21,23 +21,23 @@ final readonly class ProjectConfigLoader
         'source',
         'ref',
         'remote',
-        'base-branch',
+        'baseBranch',
         'strategy',
-        'gitlab-codequality',
-        'markdown-out',
+        'gitlabCodequality',
+        'markdownOut',
         'gates',
     ];
 
     /** @var list<string> */
     private const array ALLOWED_GATE_KEYS = [
-        'fail-under',
-        'max-drop',
-        'max-crap',
-        'max-cognitive-complexity',
-        'max-complexity-increase',
-        'min-type-coverage',
-        'max-type-coverage-drop',
-        'new-file-coverage-threshold',
+        'failUnder',
+        'maxDrop',
+        'maxCrap',
+        'maxCognitiveComplexity',
+        'maxComplexityIncrease',
+        'minTypeCoverage',
+        'maxTypeCoverageDrop',
+        'newFileCoverageThreshold',
     ];
 
     public function loadForStorage(
@@ -76,10 +76,10 @@ final readonly class ProjectConfigLoader
             source: $this->parseSource($data['source'] ?? null, $configPath),
             ref: $this->parseNullableString($data['ref'] ?? null, 'ref', $configPath),
             remote: $this->parseNullableString($data['remote'] ?? null, 'remote', $configPath),
-            baseBranch: $this->parseNullableString($data['base-branch'] ?? null, 'base-branch', $configPath),
+            baseBranch: $this->parseNullableString($data['baseBranch'] ?? null, 'baseBranch', $configPath),
             strategy: $this->parseStrategy($data['strategy'] ?? null, $configPath),
-            gitlabCodequality: $this->parseNullableString($data['gitlab-codequality'] ?? null, 'gitlab-codequality', $configPath),
-            markdownOut: $this->parseNullableString($data['markdown-out'] ?? null, 'markdown-out', $configPath),
+            gitlabCodequality: $this->parseNullableString($data['gitlabCodequality'] ?? null, 'gitlabCodequality', $configPath),
+            markdownOut: $this->parseNullableString($data['markdownOut'] ?? null, 'markdownOut', $configPath),
             gates: $gates,
             baseDirectory: dirname($realPath !== false ? $realPath : $configPath),
         );
@@ -204,14 +204,14 @@ final readonly class ProjectConfigLoader
         $this->assertAllowedKeys($vars, self::ALLOWED_GATE_KEYS, $configPath, 'gates');
 
         return new QualityGates(
-            failUnder: $this->parsePercentage($vars['fail-under'] ?? null, 'gates.fail-under', $configPath),
-            maxDrop: $this->parsePercentage($vars['max-drop'] ?? null, 'gates.max-drop', $configPath),
-            maxCrap: $this->parseNonNegativeFloat($vars['max-crap'] ?? null, 'gates.max-crap', $configPath),
-            maxCognitiveComplexity: $this->parseNonNegativeInt($vars['max-cognitive-complexity'] ?? null, 'gates.max-cognitive-complexity', $configPath),
-            maxComplexityIncrease: $this->parseNonNegativeInt($vars['max-complexity-increase'] ?? null, 'gates.max-complexity-increase', $configPath),
-            minTypeCoverage: $this->parsePercentage($vars['min-type-coverage'] ?? null, 'gates.min-type-coverage', $configPath),
-            maxTypeCoverageDrop: $this->parsePercentage($vars['max-type-coverage-drop'] ?? null, 'gates.max-type-coverage-drop', $configPath),
-            newFileCoverageThreshold: $this->parsePercentage($vars['new-file-coverage-threshold'] ?? null, 'gates.new-file-coverage-threshold', $configPath),
+            failUnder: $this->parsePercentage($vars['failUnder'] ?? null, 'gates.failUnder', $configPath),
+            maxDrop: $this->parsePercentage($vars['maxDrop'] ?? null, 'gates.maxDrop', $configPath),
+            maxCrap: $this->parseNonNegativeFloat($vars['maxCrap'] ?? null, 'gates.maxCrap', $configPath),
+            maxCognitiveComplexity: $this->parseNonNegativeInt($vars['maxCognitiveComplexity'] ?? null, 'gates.maxCognitiveComplexity', $configPath),
+            maxComplexityIncrease: $this->parseNonNegativeInt($vars['maxComplexityIncrease'] ?? null, 'gates.maxComplexityIncrease', $configPath),
+            minTypeCoverage: $this->parsePercentage($vars['minTypeCoverage'] ?? null, 'gates.minTypeCoverage', $configPath),
+            maxTypeCoverageDrop: $this->parsePercentage($vars['maxTypeCoverageDrop'] ?? null, 'gates.maxTypeCoverageDrop', $configPath),
+            newFileCoverageThreshold: $this->parsePercentage($vars['newFileCoverageThreshold'] ?? null, 'gates.newFileCoverageThreshold', $configPath),
         );
     }
 

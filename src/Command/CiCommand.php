@@ -377,8 +377,8 @@ final readonly class CiCommand
         }
 
         $ignored = array_values(array_filter([
-            $markdownOut !== null ? 'markdown-out' : null,
-            $gitlabCodequality !== null ? 'gitlab-codequality' : null,
+            $markdownOut !== null ? 'markdownOut' : null,
+            $gitlabCodequality !== null ? 'gitlabCodequality' : null,
         ]));
 
         if ($ignored !== []) {

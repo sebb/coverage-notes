@@ -776,11 +776,11 @@ PHP);
             'clover' => 'build/base.xml',
             'source' => ['src'],
             'ref' => 'team-quality',
-            'base-branch' => 'main',
+            'baseBranch' => 'main',
             'strategy' => 'merge-base',
-            'gitlab-codequality' => 'build/gl-report.json',
+            'gitlabCodequality' => 'build/gl-report.json',
             'gates' => [
-                'max-drop' => 0,
+                'maxDrop' => 0,
             ],
         ], JSON_THROW_ON_ERROR));
 
@@ -841,7 +841,7 @@ PHP);
         file_put_contents($this->git->repoDir . '/quality-notes.json', json_encode([
             'clover' => 'build/base.xml',
             'source' => ['src'],
-            'base-branch' => 'main',
+            'baseBranch' => 'main',
         ], JSON_THROW_ON_ERROR));
 
         $storage = TestContainerFactory::createStorage($this->git->repoDir);
@@ -870,8 +870,8 @@ PHP);
             file_put_contents($this->git->repoDir . '/config/sub.json', json_encode([
                 'clover' => '../build/head.xml',
                 'source' => ['../src'],
-                'base-branch' => 'main',
-                'gates' => ['max-drop' => 0],
+                'baseBranch' => 'main',
+                'gates' => ['maxDrop' => 0],
             ], JSON_THROW_ON_ERROR));
 
             chdir($this->git->repoDir . '/config');

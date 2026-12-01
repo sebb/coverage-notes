@@ -124,27 +124,27 @@ Place an optional `quality-notes.json` file at your Git repository root (or pass
 Discovery & path resolution:
 - When `--config` is omitted, all commands auto-discover `quality-notes.json` at the Git repository root (falling back to `--workspace` / current working directory outside a Git repo).
 - When a relative `--config=PATH` is passed, the current working directory is checked first, then the repository root.
-- Relative `clover`, `source`, `gitlab-codequality`, and `markdown-out` paths resolve against the directory containing the configuration file (`backfill` keeps `clover` worktree-relative).
+- Relative `clover`, `source`, `gitlabCodequality`, and `markdownOut` paths resolve against the directory containing the configuration file (`backfill` keeps `clover` worktree-relative).
 
 ```json
 {
   "clover": "coverage.xml",
   "source": ["src"],
-  "base-branch": "main",
+  "baseBranch": "main",
   "strategy": "merge-base",
   "ref": "quality",
   "remote": "origin",
-  "gitlab-codequality": "gl-code-quality-report.json",
-  "markdown-out": "quality-report.md",
+  "gitlabCodequality": "gl-code-quality-report.json",
+  "markdownOut": "quality-report.md",
   "gates": {
-    "fail-under": 80,
-    "max-drop": 0,
-    "max-crap": 30,
-    "max-cognitive-complexity": 15,
-    "max-complexity-increase": 0,
-    "min-type-coverage": 95,
-    "max-type-coverage-drop": 0,
-    "new-file-coverage-threshold": 70
+    "failUnder": 80,
+    "maxDrop": 0,
+    "maxCrap": 30,
+    "maxCognitiveComplexity": 15,
+    "maxComplexityIncrease": 0,
+    "minTypeCoverage": 95,
+    "maxTypeCoverageDrop": 0,
+    "newFileCoverageThreshold": 70
   }
 }
 ```
