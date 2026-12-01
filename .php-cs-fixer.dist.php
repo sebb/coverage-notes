@@ -15,6 +15,7 @@ $finder = (new Finder())
     ->append([
         __DIR__ . '/bin/dump-container',
         __DIR__ . '/bin/quality-notes',
+        __DIR__ . '/composer-dependency-analyser.php',
         __FILE__,
     ]);
 
