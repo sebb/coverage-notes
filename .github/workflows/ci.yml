@@ -40,6 +40,9 @@ jobs:
       - name: Run static analysis
         run: composer phpstan
 
+      - name: Check Composer dependencies
+        run: composer deps:check
+
       - name: Run PHPUnit with coverage
         run: vendor/bin/phpunit --coverage-clover=coverage.xml
 

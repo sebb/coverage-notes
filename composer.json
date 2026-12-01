@@ -11,7 +11,9 @@
     "require": {
         "php": ">=8.4",
         "ext-json": "*",
+        "ext-libxml": "*",
         "ext-simplexml": "*",
+        "ext-tokenizer": "*",
         "nikic/php-parser": "^5.9",
         "phpdocumentor/reflection-docblock": "^6.0",
         "psr/container": "^2.0",
@@ -31,7 +33,8 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",
         "phpstan/phpstan": "^2.3",
-        "phpunit/phpunit": "^13.4"
+        "phpunit/phpunit": "^13.4",
+        "shipmonk/composer-dependency-analyser": "^1.8"
     },
     "autoload": {
         "psr-4": {
@@ -54,6 +57,7 @@
         ],
         "cs:check": "php-cs-fixer fix --dry-run --diff",
         "cs:fix": "php-cs-fixer fix",
+        "deps:check": "composer-dependency-analyser",
         "phpstan": "phpstan analyse",
         "test": "phpunit",
         "test:coverage": "XDEBUG_MODE=coverage phpunit --coverage-clover=coverage.xml"
