@@ -6,6 +6,7 @@ namespace Sebb\QualityNotes\Report;
 
 use Sebb\QualityNotes\Complexity\ComplexityItemMetrics;
 use Sebb\QualityNotes\Complexity\ComplexitySummary;
+use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Diff\ComplexityDiff;
 use Sebb\QualityNotes\Diff\ComplexityItemDiff;
 use Sebb\QualityNotes\Diff\CoverageDiff;
@@ -189,9 +190,12 @@ final readonly class MarkdownFormatter
         float $newFileCoverageThreshold,
     ): string {
         $escapedName = str_replace('|', '\|', $row->name);
-        $cells = [
-            $row->isRemovedEverywhere() ? sprintf('~~`%s`~~', $escapedName) : sprintf('`%s`', $escapedName),
-        ];
+        $nameCell = match (true) {
+            $row->isRemovedEverywhere() => sprintf('🗑️ ~~`%s`~~', $escapedName),
+            $row->isAddedEverywhere() => sprintf('🆕 `%s`', $escapedName),
+            default => sprintf('`%s`', $escapedName),
+        };
+        $cells = [$nameCell];
 
         if ($includeCoverage) {
             $cells[] = $this->formatUnifiedCoverageCell($row, $newFileCoverageThreshold);
@@ -220,16 +224,14 @@ final readonly class MarkdownFormatter
 
         if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
             return $diff->baseline !== null
-                ? sprintf('~~%.2f%%~~ 🗑️ (~~%d/%d~~)', $diff->baseline->percentage, $diff->baseline->covered, $diff->baseline->statements)
+                ? $this->formatRemovedRatioCell($diff->baseline->percentage, $diff->baseline->covered, $diff->baseline->statements, $row->isRemovedEverywhere())
                 : '—';
         }
 
         $curr = $diff->current;
 
         if ($diff->type === ItemChangeType::Added) {
-            $badge = $diff->isNewWithLowCoverage($newFileCoverageThreshold) ? '⚠️ **New (low)**' : '🆕';
-
-            return sprintf('%.2f%% %s (%d/%d)', $curr->percentage, $badge, $curr->covered, $curr->statements);
+            return $this->formatAddedUnifiedCoverageCell($diff, $curr, $row->isAddedEverywhere(), $newFileCoverageThreshold);
         }
 
         if ($diff->percentageDelta !== 0.0) {
@@ -243,11 +245,37 @@ final readonly class MarkdownFormatter
         return sprintf('%.2f%% ⚪ (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
     }
 
+    private function formatAddedUnifiedCoverageCell(
+        ItemDiff $diff,
+        ItemMetrics $curr,
+        bool $addedEverywhere,
+        float $newFileCoverageThreshold,
+    ): string {
+        if ($diff->isNewWithLowCoverage($newFileCoverageThreshold)) {
+            $badge = $addedEverywhere ? '⚠️ **Low**' : '⚠️ **New (low)**';
+
+            return sprintf('%.2f%% %s (%d/%d)', $curr->percentage, $badge, $curr->covered, $curr->statements);
+        }
+
+        return $addedEverywhere
+            ? sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements)
+            : sprintf('%.2f%% 🆕 (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
+    }
+
+    private function formatRemovedRatioCell(float $percentage, int $numerator, int $denominator, bool $removedEverywhere): string
+    {
+        return $removedEverywhere
+            ? sprintf('~~%.2f%% (%d/%d)~~', $percentage, $numerator, $denominator)
+            : sprintf('~~%.2f%%~~ 🗑️ (~~%d/%d~~)', $percentage, $numerator, $denominator);
+    }
+
     private function formatUnifiedCrapCell(UnifiedItemRow $row): string
     {
         $diff = $row->coverageDiff;
         if ($diff?->type === ItemChangeType::Removed && $diff->baseline?->maxCrap !== null) {
-            return sprintf('~~%.2f~~ 🗑️', $diff->baseline->maxCrap);
+            return $row->isRemovedEverywhere()
+                ? sprintf('~~%.2f~~', $diff->baseline->maxCrap)
+                : sprintf('~~%.2f~~ 🗑️', $diff->baseline->maxCrap);
         }
 
         $maxCrap = $row->currentCoverage?->maxCrap;
@@ -260,7 +288,9 @@ final readonly class MarkdownFormatter
                 ? sprintf(' (%d > 30)', $row->currentCoverage->crapHotspots)
                 : '';
 
-            return sprintf('%.2f%s 🆕', $maxCrap, $hotspots);
+            return $row->isAddedEverywhere()
+                ? sprintf('%.2f%s', $maxCrap, $hotspots)
+                : sprintf('%.2f%s 🆕', $maxCrap, $hotspots);
         }
 
         if ($diff?->type === ItemChangeType::Modified && $diff->maxCrapDelta !== null && $diff->maxCrapDelta !== 0.0) {
@@ -281,14 +311,16 @@ final readonly class MarkdownFormatter
 
         if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
             return $diff->baseline !== null
-                ? sprintf('~~%s~~ 🗑️', $this->formatComplexitySnapshot($diff->baseline))
+                ? sprintf($row->isRemovedEverywhere() ? '~~%s~~' : '~~%s~~ 🗑️', $this->formatComplexitySnapshot($diff->baseline))
                 : '—';
         }
 
         $curr = $diff->current;
 
         if ($diff->type === ItemChangeType::Added) {
-            return sprintf('%s 🆕', $this->formatComplexitySnapshot($curr));
+            $snapshot = $this->formatComplexitySnapshot($curr);
+
+            return $row->isAddedEverywhere() ? $snapshot : sprintf('%s 🆕', $snapshot);
         }
 
         return $this->formatModifiedComplexityCell($row, $diff, $curr);
@@ -338,14 +370,16 @@ final readonly class MarkdownFormatter
 
         if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
             return $diff->baseline !== null
-                ? sprintf('~~%.2f%%~~ 🗑️ (~~%d/%d~~)', $diff->baseline->percentage, $diff->baseline->typed, $diff->baseline->total)
+                ? $this->formatRemovedRatioCell($diff->baseline->percentage, $diff->baseline->typed, $diff->baseline->total, $row->isRemovedEverywhere())
                 : '—';
         }
 
         $curr = $diff->current;
 
         if ($diff->type === ItemChangeType::Added) {
-            return sprintf('%.2f%% 🆕 (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
+            return $row->isAddedEverywhere()
+                ? sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total)
+                : sprintf('%.2f%% 🆕 (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
         }
 
         if ($diff->percentageDelta !== 0.0) {

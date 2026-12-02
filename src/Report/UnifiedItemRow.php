@@ -100,6 +100,26 @@ final readonly class UnifiedItemRow
             || $this->typesDiff?->type === ItemChangeType::Added;
     }
 
+    public function isAddedEverywhere(): bool
+    {
+        if (!$this->isAdded()) {
+            return false;
+        }
+
+        return $this->sectionIsAbsentOrAdded($this->coverageDiff?->type, $this->currentCoverage !== null)
+            && $this->sectionIsAbsentOrAdded($this->complexityDiff?->type, $this->currentComplexity !== null)
+            && $this->sectionIsAbsentOrAdded($this->typesDiff?->type, $this->currentTypes !== null);
+    }
+
+    private function sectionIsAbsentOrAdded(?ItemChangeType $diffType, bool $hasCurrent): bool
+    {
+        if ($diffType === ItemChangeType::Added) {
+            return true;
+        }
+
+        return $diffType === null && !$hasCurrent;
+    }
+
     /**
      * @return array{int, int, float, float, int, float, string}
      */

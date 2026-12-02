@@ -469,16 +469,16 @@ final class FormatterTest extends TestCase
 
         self::assertStringContainsString('| `App\WorseMax` | — | 🔴 cog 9 (**+5**) · cyc 6 (**+3**) | — |', $markdown);
         self::assertStringContainsString('| `App\WorseTotalOnly` | — | 🔴 cog 4/10 (**total +4**) | — |', $markdown);
-        self::assertStringContainsString('| `App\AddedComplexity` | — | cog 5/5 · cyc 3/3 🆕 | — |', $markdown);
+        self::assertStringContainsString('| 🆕 `App\AddedComplexity` | — | cog 5/5 · cyc 3/3 | — |', $markdown);
         self::assertStringContainsString('| `App\Better` | — | 🟢 cog 5 (**-7**) · cyc 3 (**-5**) | — |', $markdown);
         self::assertStringContainsString('| `App\ZeroDelta` | — | cog 2/2 · cyc 2/2 ⚪ | — |', $markdown);
-        self::assertStringContainsString('| ~~`App\RemovedComplexity`~~ | — | ~~cog 4/5 · cyc 4/5~~ 🗑️ | — |', $markdown);
+        self::assertStringContainsString('| 🗑️ ~~`App\RemovedComplexity`~~ | — | ~~cog 4/5 · cyc 4/5~~ | — |', $markdown);
 
         self::assertStringContainsString('| `App\TypeWorse` | — | — | 70.00% 🔴 **-20.00%** (7/10) |', $markdown);
-        self::assertStringContainsString('| `App\TypeAdded` | — | — | 100.00% 🆕 (4/4) |', $markdown);
+        self::assertStringContainsString('| 🆕 `App\TypeAdded` | — | — | 100.00% (4/4) |', $markdown);
         self::assertStringContainsString('| `App\TypeBetter` | — | — | 80.00% 🟢 **+30.00%** (8/10) |', $markdown);
         self::assertStringContainsString('| `App\TypeFlatPct` | — | — | 50.00% ⚪ (1/2 → 2/4) |', $markdown);
-        self::assertStringContainsString('| ~~`App\TypeRemoved`~~ | — | — | ~~75.00%~~ 🗑️ (~~3/4~~) |', $markdown);
+        self::assertStringContainsString('| 🗑️ ~~`App\TypeRemoved`~~ | — | — | ~~75.00% (3/4)~~ |', $markdown);
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput);
@@ -750,7 +750,9 @@ final class FormatterTest extends TestCase
                 'App\CrapWorse' => new ItemMetrics(20, 16, maxCrap: 12.0, crapHotspots: 0),
                 'App\CovFlatCount' => new ItemMetrics(10, 10, maxCrap: 5.0, crapHotspots: 0),
                 'App\GainAll' => new ItemMetrics(20, 10, maxCrap: 25.0, crapHotspots: 0),
+                'App\PartialNewCompTypes' => new ItemMetrics(10, 9, maxCrap: 5.0, crapHotspots: 0),
                 'App\PartialRemoved' => new ItemMetrics(10, 10, maxCrap: 3.0, crapHotspots: 0),
+                'App\PartialRemovedCompTypes' => new ItemMetrics(10, 10, maxCrap: 4.0, crapHotspots: 0),
                 'App\RemovedAll' => new ItemMetrics(10, 10, maxCrap: 4.0, crapHotspots: 0),
             ],
         );
@@ -764,7 +766,10 @@ final class FormatterTest extends TestCase
                 'App\CovFlatCount' => new ItemMetrics(20, 20, maxCrap: 5.0, crapHotspots: 0),
                 'App\GainAll' => new ItemMetrics(20, 16, maxCrap: 15.0, crapHotspots: 0),
                 'App\NewLowCov' => new ItemMetrics(10, 2, maxCrap: 12.0, crapHotspots: 0),
+                'App\PartialNewCovLow' => new ItemMetrics(10, 1, maxCrap: 20.0, crapHotspots: 0),
                 'App\NewHighCog' => new ItemMetrics(10, 10, maxCrap: 42.0, crapHotspots: 1),
+                'App\PartialNewCompTypes' => new ItemMetrics(10, 9, maxCrap: 5.0, crapHotspots: 0),
+                'App\PartialRemovedCompTypes' => new ItemMetrics(10, 10, maxCrap: 4.0, crapHotspots: 0),
             ],
         );
 
@@ -776,7 +781,9 @@ final class FormatterTest extends TestCase
                 'App\CogWorse' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(4, 2.0, 2), new ComplexityDistribution(4, 2.0, 3, 0)),
                 'App\CogMaxBetterTotalHigher' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(6, 3.0, 5), new ComplexityDistribution(10, 5.0, 8, 0)),
                 'App\GainAll' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(6, 3.0, 4), new ComplexityDistribution(8, 4.0, 6, 0)),
+                'App\PartialNewCovLow' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
                 'App\PartialRemoved' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
+                'App\PartialRemovedCompTypes' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
                 'App\RemovedAll' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
             ],
         );
@@ -789,6 +796,8 @@ final class FormatterTest extends TestCase
                 'App\CogMaxBetterTotalHigher' => new ComplexityItemMetrics(3, 30, new ComplexityDistribution(6, 2.0, 5), new ComplexityDistribution(12, 4.0, 5, 0)),
                 'App\GainAll' => new ComplexityItemMetrics(2, 18, new ComplexityDistribution(4, 2.0, 3), new ComplexityDistribution(5, 2.5, 4, 0)),
                 'App\NewHighCog' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(6, 3.0, 4), new ComplexityDistribution(12, 6.0, 9, 0)),
+                'App\PartialNewCovLow' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
+                'App\PartialNewCompTypes' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(3, 3.0, 3, 0)),
                 'App\PartialRemoved' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
             ],
         );
@@ -800,6 +809,7 @@ final class FormatterTest extends TestCase
                 'App\TypeDrop' => new TypeBucket(5, 5),
                 'App\GainAll' => new TypeBucket(4, 5),
                 'App\PartialRemoved' => new TypeBucket(2, 2),
+                'App\PartialRemovedCompTypes' => new TypeBucket(2, 2),
                 'App\RemovedAll' => new TypeBucket(2, 2),
             ],
         );
@@ -811,6 +821,7 @@ final class FormatterTest extends TestCase
                 'App\GainAll' => new TypeBucket(5, 5),
                 'App\PartialRemoved' => new TypeBucket(2, 2),
                 'App\NewTypeOnly' => new TypeBucket(3, 3),
+                'App\PartialNewCompTypes' => new TypeBucket(4, 4),
             ],
         );
 
@@ -828,14 +839,17 @@ final class FormatterTest extends TestCase
             '| `App\TypeDrop` | — | — | — | 60.00% 🔴 **-40.00%** (3/5) |',
             '| `App\CogWorse` | 80.00% (8/10) | 6.00 | 🔴 cog 6 (**+3**) · cyc 3 (**+1**) | — |',
             '| `App\CrapWorse` | 80.00% ⚪ (16/20) | 22.00 🔴 **+10.00** | — | — |',
-            '| `App\NewLowCov` | 20.00% ⚠️ **New (low)** (2/10) | 12.00 🆕 | — | — |',
-            '| `App\NewHighCog` | 100.00% 🆕 (10/10) | 42.00 (1 > 30) 🆕 | cog 9/12 · cyc 4/6 🆕 | — |',
-            '| `App\NewTypeOnly` | — | — | — | 100.00% 🆕 (3/3) |',
+            '| `App\PartialNewCovLow` | 10.00% ⚠️ **New (low)** (1/10) | 20.00 🆕 | cog 2/2 · cyc 2/2 | — |',
+            '| 🆕 `App\NewLowCov` | 20.00% ⚠️ **Low** (2/10) | 12.00 | — | — |',
+            '| 🆕 `App\NewHighCog` | 100.00% (10/10) | 42.00 (1 > 30) | cog 9/12 · cyc 4/6 | — |',
+            '| `App\PartialNewCompTypes` | 90.00% (9/10) | 5.00 | cog 3/3 · cyc 2/2 🆕 | 100.00% 🆕 (4/4) |',
+            '| 🆕 `App\NewTypeOnly` | — | — | — | 100.00% (3/3) |',
             '| `App\GainAll` | 80.00% 🟢 **+30.00%** (16/20) | 15.00 🟢 **-10.00** | 🟢 cog 4 (**-2**) · cyc 3 (**-1**) | 100.00% 🟢 **+20.00%** (5/5) |',
             '| `App\CogMaxBetterTotalHigher` | — | — | 🟢 cog 5 (**-3**) | — |',
             '| `App\CovFlatCount` | 100.00% ⚪ (10/10 → 20/20) | 5.00 | — | — |',
             '| `App\PartialRemoved` | ~~100.00%~~ 🗑️ (~~10/10~~) | ~~3.00~~ 🗑️ | cog 2/2 · cyc 2/2 | 100.00% (2/2) |',
-            '| ~~`App\RemovedAll`~~ | ~~100.00%~~ 🗑️ (~~10/10~~) | ~~4.00~~ 🗑️ | ~~cog 2/2 · cyc 2/2~~ 🗑️ | ~~100.00%~~ 🗑️ (~~2/2~~) |',
+            '| `App\PartialRemovedCompTypes` | 100.00% (10/10) | 4.00 | ~~cog 2/2 · cyc 2/2~~ 🗑️ | ~~100.00%~~ 🗑️ (~~2/2~~) |',
+            '| 🗑️ ~~`App\RemovedAll`~~ | ~~100.00% (10/10)~~ | ~~4.00~~ | ~~cog 2/2 · cyc 2/2~~ | ~~100.00% (2/2)~~ |',
         ];
 
         $previousPos = -1;
