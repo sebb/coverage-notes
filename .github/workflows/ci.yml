@@ -62,3 +62,12 @@ jobs:
           build/quality-notes.phar --version
           build/quality-notes.phar list
           build/quality-notes.phar history --no-fetch --limit=5
+
+      - name: Build and smoke-test Docker image
+        run: |
+          docker build -t quality-notes:ci .
+          docker run --rm quality-notes:ci --version
+          docker run --rm quality-notes:ci list
+          docker run --rm -v "$PWD":/workspace -w /workspace quality-notes:ci history --no-fetch --limit=5
+          docker run --rm --entrypoint "" -v "$PWD":/workspace -w /workspace quality-notes:ci \
+            sh -c 'quality-notes compare --clover=coverage.xml --source=src --base=HEAD --no-fetch --gitlab-codequality=/tmp/gl-code-quality.json && test -s /tmp/gl-code-quality.json'

@@ -44,6 +44,15 @@ mv quality-notes.phar /usr/local/bin/quality-notes
 composer require --dev sebb/quality-notes
 ```
 
+### Docker (GHCR)
+
+Multi-architecture images (`linux/amd64`, `linux/arm64`) bundling PHP 8.4 CLI, `git`, and `quality-notes.phar` are published on GitHub Container Registry (`latest`, `vX.Y.Z`, and `vX.Y`):
+
+```bash
+docker run --rm -v "$PWD":/workspace -w /workspace \
+  ghcr.io/sebb/quality-notes:latest compare --clover=coverage.xml --source=src --base=origin/main --max-drop=0
+```
+
 ### Build PHAR from Source
 
 With [`humbug/box`](https://github.com/box-project/box) installed:
@@ -306,12 +315,121 @@ Provider environment variables:
 - **GitLab CI:** Uses `GITLAB_CI`, `CI_DEFAULT_BRANCH`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `CI_MERGE_REQUEST_IID`, `CI_COMMIT_BRANCH`, `CI_API_V4_URL`, `CI_PROJECT_ID`, `CI_PROJECT_URL` / `CI_SERVER_HOST` + `CI_PROJECT_PATH`, `CI_JOB_URL`, `CI_JOB_TOKEN` (note pushes in GitLab 17.2+), and optional `GITLAB_TOKEN` (`api` scope for sticky MR comments, or `write_repository` for pushing notes on older GitLab).
 - **GitHub Actions:** Uses `GITHUB_ACTIONS`, `GITHUB_BASE_REF`, `GITHUB_EVENT_NAME`, `GITHUB_REF_NAME`, `GITHUB_EVENT_PATH`, `GITHUB_PR_NUMBER`, `GITHUB_REF`, `GITHUB_REPOSITORY`, `GITHUB_API_URL`, `GITHUB_SERVER_URL`, `GITHUB_RUN_ID`, `GITHUB_STEP_SUMMARY`, and `GH_TOKEN` / `GITHUB_TOKEN`.
 
-## GitLab CI Example
+## GitLab CI Usage
 
-1. Set `GIT_DEPTH: 0` so Git history is available for `git merge-base` and baseline lookup.
+1. Set `GIT_DEPTH: 0` so Git history is available for `git merge-base` and baseline lookup (handled automatically by the reusable template below).
 2. Allow CI to push `refs/notes/quality` on your default branch:
    - **GitLab 17.2+ (`CI_JOB_TOKEN`):** Enable **Settings ➔ CI/CD ➔ Job token permissions ➔ Allow Git push requests to the repository** (no extra token needed for pushing notes or rendering MR Code Quality widgets via `artifacts:reports:codequality`).
-   - **Project Access Token (`GITLAB_TOKEN`):** Optional; only needed if you also want sticky Merge Request comments (`--comment`, `api` scope) or note pushes on older GitLab (`Maintainer` + `write_repository` scope), stored as a masked CI/CD variable.
+   - **Project Access Token (`GITLAB_TOKEN`):** Optional; only needed if you also want sticky Merge Request comments (`mr_comment: true` / `--comment`, `api` scope) or note pushes on older GitLab (`Maintainer` + `write_repository` scope), stored as a masked CI/CD variable.
+
+### Reusable Template / Component (Recommended)
+
+Include [`templates/quality-notes.yml`](templates/quality-notes.yml) via `include:remote` (pinning to a release tag is recommended). Because it uses GitLab's `spec:inputs` format, the same file also works as a GitLab CI/CD Component if mirrored into a GitLab catalog.
+
+Running `quality-notes` in its own job with the official Docker image keeps your application test container independent of PHP 8.4 (for example, your test suite can run on `php:8.2-cli`):
+
+```yaml
+stages:
+  - test
+  - quality
+
+test:
+  stage: test
+  image: php:8.2-cli
+  variables:
+    XDEBUG_MODE: coverage
+  before_script:
+    - composer install --no-interaction --prefer-dist
+  script:
+    - vendor/bin/phpunit --coverage-clover=coverage.xml
+  artifacts:
+    when: always
+    paths:
+      - coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+include:
+  - remote: 'https://raw.githubusercontent.com/sebb/quality-notes/v0.5.0/templates/quality-notes.yml'
+    inputs:
+      stage: quality
+      clover_file: coverage.xml
+      source: src
+      max_drop: '0'
+```
+
+If you run the `quality-notes` job in the same stage as `test`, override `needs:` on the job so it downloads `coverage.xml` first:
+
+```yaml
+quality-notes:
+  needs:
+    - job: test
+      artifacts: true
+```
+
+#### Template Inputs
+
+> **Note:** Numeric gate thresholds must be passed as quoted strings in GitLab `inputs:` (for example `max_drop: '0'`).
+
+| Input | Default | Description |
+| :--- | :--- | :--- |
+| `job_name` | `quality-notes` | Name of the generated GitLab CI job |
+| `stage` | `test` | GitLab CI stage for the job |
+| `image` | `ghcr.io/sebb/quality-notes:latest` | Docker image reference (tag or `@sha256:` digest) |
+| `mode` | `auto` | `auto`, `compare`, or `record` |
+| `clover_file` | `''` | Path to the Clover XML coverage report (optional) |
+| `clover_root` | `''` | Root path prefix to strip from Clover XML file paths (defaults to config or `--workspace`) |
+| `source` | `''` | PHP source files or directories to analyze (comma- or newline-separated) |
+| `config` | `''` | Path to a `quality-notes.json` configuration file (optional) |
+| `base_branch` | `''` | Base branch name override (defaults to MR target branch or `$CI_DEFAULT_BRANCH`) |
+| `strategy` | `''` | Baseline lookup strategy: `merge-base` or `direct` (defaults to config or `merge-base`) |
+| `fail_under` | `''` | Minimum required overall coverage percentage |
+| `max_drop` | `''` | Maximum allowed coverage drop compared to baseline |
+| `max_cognitive_complexity` | `''` | Maximum allowed cognitive complexity for any method/function |
+| `max_complexity_increase` | `''` | Maximum allowed increase in max cognitive complexity vs baseline |
+| `min_type_coverage` | `''` | Minimum required overall type coverage percentage |
+| `max_type_coverage_drop` | `''` | Maximum allowed type coverage drop vs baseline |
+| `max_crap` | `''` | Maximum allowed CRAP index for any method |
+| `new_file_coverage_threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage |
+| `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |
+| `remote` | `''` | Git remote name (defaults to config or `origin`) |
+| `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
+| `mr_comment` | `false` | Post or update a sticky quality report comment on Merge Requests (`true` or `false`) |
+| `gitlab_codequality` | `gl-code-quality-report.json` | Output path for the GitLab Code Quality JSON report (automatically skipped on CLI when `mode` is `record`) |
+| `markdown_out` | `''` | Optional output path for the Markdown quality report |
+| `rules` | MR events + `$CI_DEFAULT_BRANCH` | Job `rules:` array controlling when the job runs |
+
+### Standalone Docker Image Job
+
+If you prefer an inline job without `include:remote`:
+
+```yaml
+quality-notes:
+  stage: quality
+  image:
+    name: ghcr.io/sebb/quality-notes:latest
+    entrypoint: ['']
+  variables:
+    GIT_DEPTH: '0'
+  needs:
+    - job: test
+      artifacts: true
+  script:
+    - quality-notes ci --clover=coverage.xml --source=src --max-drop=0 --gitlab-codequality=gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+### Inline PHAR in Your Test Job
+
+If your test container already runs PHP 8.4+ and `git`, you can run the PHAR directly in the same job without artifacts:
 
 ```yaml
 test:
@@ -336,7 +454,7 @@ test:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
-> **Note:** GitLab Code Quality requires repository-relative `location.path` values. If PHPUnit/Clover ran in a different directory than the CI checkout (for example `/app` vs `/builds/...`), pass `--clover-root=/app` (or set `"cloverRoot": "/app"` in `quality-notes.json`) so Clover file prefixes strip cleanly while `--workspace` stays on the Git checkout; findings whose paths remain non-repository-relative are skipped with a warning on stderr.
+> **Note:** GitLab Code Quality requires repository-relative `location.path` values. If PHPUnit/Clover ran in a different directory than the CI checkout (for example `/app` vs `/builds/...`), pass `--clover-root=/app` (or set `clover_root: /app` in the template inputs / `"cloverRoot": "/app"` in `quality-notes.json`) so Clover file prefixes strip cleanly while `--workspace` stays on the Git checkout; findings whose paths remain non-repository-relative are skipped with a warning on stderr.
 
 ## License
 
