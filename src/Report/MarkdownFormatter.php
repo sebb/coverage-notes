@@ -156,7 +156,7 @@ final readonly class MarkdownFormatter
             $headers[] = 'CRAP';
         }
         if ($includeComplexity) {
-            $headers[] = 'Complexity';
+            $headers[] = 'Complexity (max)';
         }
         if ($includeTypes) {
             $headers[] = 'Types';
@@ -329,7 +329,7 @@ final readonly class MarkdownFormatter
     private function formatComplexitySnapshot(ComplexityItemMetrics $metrics): string
     {
         return sprintf(
-            'cog %d/%d · cyc %d/%d',
+            'cog %d (tot %d) · cyc %d (tot %d)',
             $metrics->cognitive->max,
             $metrics->cognitive->total,
             $metrics->cyclomatic->max,
@@ -339,24 +339,33 @@ final readonly class MarkdownFormatter
 
     private function formatModifiedComplexityCell(UnifiedItemRow $row, ComplexityItemDiff $diff, ComplexityItemMetrics $curr): string
     {
-        if ($diff->cognitiveMaxDelta === 0 && $diff->cyclomaticMaxDelta === 0 && $diff->cognitiveTotalDelta === 0) {
+        if (
+            $diff->cognitiveMaxDelta === 0
+            && $diff->cyclomaticMaxDelta === 0
+            && $diff->cognitiveTotalDelta === 0
+            && $diff->cyclomaticTotalDelta === 0
+        ) {
             return sprintf('%s ⚪', $this->formatComplexitySnapshot($curr));
         }
 
         $badge = $this->formatTrendBadge($row->isComplexityWorse() ? 1 : -1, lowerIsBetter: true);
-        $parts = [];
+        $cogPart = $this->formatComplexityMetricPart('cog', $curr->cognitive->max, $curr->cognitive->total, $diff->cognitiveMaxDelta, $diff->cognitiveTotalDelta);
+        $cycPart = $this->formatComplexityMetricPart('cyc', $curr->cyclomatic->max, $curr->cyclomatic->total, $diff->cyclomaticMaxDelta, $diff->cyclomaticTotalDelta);
 
-        if ($diff->cognitiveMaxDelta !== 0) {
-            $parts[] = sprintf('cog %d (**%s**)', $curr->cognitive->max, $this->formatSignedInt($diff->cognitiveMaxDelta));
-        } elseif ($diff->cognitiveTotalDelta !== 0) {
-            $parts[] = sprintf('cog %d/%d (**total %s**)', $curr->cognitive->max, $curr->cognitive->total, $this->formatSignedInt($diff->cognitiveTotalDelta));
+        return sprintf('%s %s · %s', $badge, $cogPart, $cycPart);
+    }
+
+    private function formatComplexityMetricPart(string $label, int $max, int $total, int $maxDelta, int $totalDelta): string
+    {
+        if ($maxDelta !== 0) {
+            return sprintf('%s %d (**%s**)', $label, $max, $this->formatSignedInt($maxDelta));
         }
 
-        if ($diff->cyclomaticMaxDelta !== 0) {
-            $parts[] = sprintf('cyc %d (**%s**)', $curr->cyclomatic->max, $this->formatSignedInt($diff->cyclomaticMaxDelta));
+        if ($totalDelta !== 0) {
+            return sprintf('%s %d (tot %d, **%s**)', $label, $max, $total, $this->formatSignedInt($totalDelta));
         }
 
-        return sprintf('%s %s', $badge, implode(' · ', $parts));
+        return sprintf('%s %d (tot %d)', $label, $max, $total);
     }
 
     private function formatUnifiedTypesCell(UnifiedItemRow $row): string

@@ -234,7 +234,7 @@ Compared against `a1b2c3d`
 <details>
 <summary><strong>Changed Classes / Files</strong> (1)</summary>
 
-| Class / File | Coverage | CRAP | Complexity | Types |
+| Class / File | Coverage | CRAP | Complexity (max) | Types |
 | :--- | :--- | :--- | :--- | :--- |
 | `App\Service\OrderService` | 85.00% 🟢 **+5.00%** (85/100) | 12.00 🟢 **-6.00** | 🟢 cog 10 (**-4**) · cyc 10 (**-2**) | 92.50% 🟢 **+4.50%** (148/160) |
 

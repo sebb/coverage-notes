@@ -301,7 +301,7 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('| Cognitive Complexity | max 10 · avg 2.50 | max 6 · avg 1.83 | 🟢 **max -4 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Cyclomatic Complexity | max 8 · avg 3.00 | max 6 · avg 2.33 | 🟢 **max -2 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Type Coverage | 90.00% | 100.00% (20/20) | 🟢 **+10.00%** |', $markdown);
-        self::assertStringContainsString("<details>\n<summary><strong>Changed Classes / Files</strong> (1)</summary>\n\n| Class / File | Coverage | Complexity | Types |", $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Changed Classes / Files</strong> (1)</summary>\n\n| Class / File | Coverage | Complexity (max) | Types |", $markdown);
         self::assertStringContainsString('| `App\Service\OrderService` | 82.00% 🟢 **+12.00%** (41/50) | 🟢 cog 6 (**-4**) · cyc 6 (**-2**) | 100.00% 🟢 **+10.00%** (20/20) |', $markdown);
         self::assertStringNotContainsString('Test Coverage Changes', $markdown);
         self::assertStringNotContainsString('Complexity Changes', $markdown);
@@ -468,11 +468,11 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('| Type Coverage | 90.00% | 80.00% (16/20) | 🔴 **-10.00%** |', $markdown);
 
         self::assertStringContainsString('| `App\WorseMax` | — | 🔴 cog 9 (**+5**) · cyc 6 (**+3**) | — |', $markdown);
-        self::assertStringContainsString('| `App\WorseTotalOnly` | — | 🔴 cog 4/10 (**total +4**) | — |', $markdown);
-        self::assertStringContainsString('| 🆕 `App\AddedComplexity` | — | cog 5/5 · cyc 3/3 | — |', $markdown);
+        self::assertStringContainsString('| `App\WorseTotalOnly` | — | 🔴 cog 4 (tot 10, **+4**) · cyc 3 (tot 8, **+2**) | — |', $markdown);
+        self::assertStringContainsString('| 🆕 `App\AddedComplexity` | — | cog 5 (tot 5) · cyc 3 (tot 3) | — |', $markdown);
         self::assertStringContainsString('| `App\Better` | — | 🟢 cog 5 (**-7**) · cyc 3 (**-5**) | — |', $markdown);
-        self::assertStringContainsString('| `App\ZeroDelta` | — | cog 2/2 · cyc 2/2 ⚪ | — |', $markdown);
-        self::assertStringContainsString('| 🗑️ ~~`App\RemovedComplexity`~~ | — | ~~cog 4/5 · cyc 4/5~~ | — |', $markdown);
+        self::assertStringContainsString('| `App\ZeroDelta` | — | cog 2 (tot 2) · cyc 2 (tot 2) ⚪ | — |', $markdown);
+        self::assertStringContainsString('| 🗑️ ~~`App\RemovedComplexity`~~ | — | ~~cog 4 (tot 5) · cyc 4 (tot 5)~~ | — |', $markdown);
 
         self::assertStringContainsString('| `App\TypeWorse` | — | — | 70.00% 🔴 **-20.00%** (7/10) |', $markdown);
         self::assertStringContainsString('| 🆕 `App\TypeAdded` | — | — | 100.00% (4/4) |', $markdown);
@@ -835,21 +835,21 @@ final class FormatterTest extends TestCase
 
         $expectedOrder = [
             '| `App\MultiRegress` | 70.00% 🔴 **-20.00%** (14/20) | 18.00 🔴 **+8.00** | 🔴 cog 7 (**+4**) · cyc 5 (**+2**) | — |',
-            '| `App\CovDrop` | 80.00% 🔴 **-10.00%** (16/20) | 8.00 | cog 2/4 · cyc 2/4 | 100.00% (4/4) |',
+            '| `App\CovDrop` | 80.00% 🔴 **-10.00%** (16/20) | 8.00 | cog 2 (tot 4) · cyc 2 (tot 4) | 100.00% (4/4) |',
             '| `App\TypeDrop` | — | — | — | 60.00% 🔴 **-40.00%** (3/5) |',
             '| `App\CogWorse` | 80.00% (8/10) | 6.00 | 🔴 cog 6 (**+3**) · cyc 3 (**+1**) | — |',
             '| `App\CrapWorse` | 80.00% ⚪ (16/20) | 22.00 🔴 **+10.00** | — | — |',
-            '| `App\PartialNewCovLow` | 10.00% ⚠️ **New (low)** (1/10) | 20.00 🆕 | cog 2/2 · cyc 2/2 | — |',
+            '| `App\PartialNewCovLow` | 10.00% ⚠️ **New (low)** (1/10) | 20.00 🆕 | cog 2 (tot 2) · cyc 2 (tot 2) | — |',
             '| 🆕 `App\NewLowCov` | 20.00% ⚠️ **Low** (2/10) | 12.00 | — | — |',
-            '| 🆕 `App\NewHighCog` | 100.00% (10/10) | 42.00 (1 > 30) | cog 9/12 · cyc 4/6 | — |',
-            '| `App\PartialNewCompTypes` | 90.00% (9/10) | 5.00 | cog 3/3 · cyc 2/2 🆕 | 100.00% 🆕 (4/4) |',
+            '| 🆕 `App\NewHighCog` | 100.00% (10/10) | 42.00 (1 > 30) | cog 9 (tot 12) · cyc 4 (tot 6) | — |',
+            '| `App\PartialNewCompTypes` | 90.00% (9/10) | 5.00 | cog 3 (tot 3) · cyc 2 (tot 2) 🆕 | 100.00% 🆕 (4/4) |',
             '| 🆕 `App\NewTypeOnly` | — | — | — | 100.00% (3/3) |',
             '| `App\GainAll` | 80.00% 🟢 **+30.00%** (16/20) | 15.00 🟢 **-10.00** | 🟢 cog 4 (**-2**) · cyc 3 (**-1**) | 100.00% 🟢 **+20.00%** (5/5) |',
-            '| `App\CogMaxBetterTotalHigher` | — | — | 🟢 cog 5 (**-3**) | — |',
+            '| `App\CogMaxBetterTotalHigher` | — | — | 🟢 cog 5 (**-3**) · cyc 5 (tot 6) | — |',
             '| `App\CovFlatCount` | 100.00% ⚪ (10/10 → 20/20) | 5.00 | — | — |',
-            '| `App\PartialRemoved` | ~~100.00%~~ 🗑️ (~~10/10~~) | ~~3.00~~ 🗑️ | cog 2/2 · cyc 2/2 | 100.00% (2/2) |',
-            '| `App\PartialRemovedCompTypes` | 100.00% (10/10) | 4.00 | ~~cog 2/2 · cyc 2/2~~ 🗑️ | ~~100.00%~~ 🗑️ (~~2/2~~) |',
-            '| 🗑️ ~~`App\RemovedAll`~~ | ~~100.00% (10/10)~~ | ~~4.00~~ | ~~cog 2/2 · cyc 2/2~~ | ~~100.00% (2/2)~~ |',
+            '| `App\PartialRemoved` | ~~100.00%~~ 🗑️ (~~10/10~~) | ~~3.00~~ 🗑️ | cog 2 (tot 2) · cyc 2 (tot 2) | 100.00% (2/2) |',
+            '| `App\PartialRemovedCompTypes` | 100.00% (10/10) | 4.00 | ~~cog 2 (tot 2) · cyc 2 (tot 2)~~ 🗑️ | ~~100.00%~~ 🗑️ (~~2/2~~) |',
+            '| 🗑️ ~~`App\RemovedAll`~~ | ~~100.00% (10/10)~~ | ~~4.00~~ | ~~cog 2 (tot 2) · cyc 2 (tot 2)~~ | ~~100.00% (2/2)~~ |',
         ];
 
         $previousPos = -1;
@@ -866,7 +866,7 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
         );
         $sourceOnlyMd = (new MarkdownFormatter())->format($sourceOnlyDiff);
-        self::assertStringContainsString('| Class / File | Complexity | Types |', $sourceOnlyMd);
+        self::assertStringContainsString('| Class / File | Complexity (max) | Types |', $sourceOnlyMd);
         self::assertStringNotContainsString('| Coverage |', $sourceOnlyMd);
         self::assertStringNotContainsString('| CRAP |', $sourceOnlyMd);
 

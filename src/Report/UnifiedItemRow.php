@@ -44,26 +44,26 @@ final readonly class UnifiedItemRow
 
     public function isComplexityWorse(): bool
     {
-        if ($this->complexityDiff?->type !== ItemChangeType::Modified) {
-            return false;
-        }
-
-        $cogMax = $this->complexityDiff->cognitiveMaxDelta;
-        $cycMax = $this->complexityDiff->cyclomaticMaxDelta;
-        $cogTotal = $this->complexityDiff->cognitiveTotalDelta;
-
-        return $cogMax > 0 || ($cogMax === 0 && ($cycMax > 0 || $cogTotal > 0));
+        return $this->complexityDirection() > 0;
     }
 
     public function isComplexityBetter(): bool
     {
-        if ($this->complexityDiff?->type !== ItemChangeType::Modified || $this->isComplexityWorse()) {
-            return false;
+        return $this->complexityDirection() < 0;
+    }
+
+    private function complexityDirection(): int
+    {
+        if ($this->complexityDiff?->type !== ItemChangeType::Modified) {
+            return 0;
         }
 
-        return $this->complexityDiff->cognitiveMaxDelta < 0
-            || $this->complexityDiff->cyclomaticMaxDelta < 0
-            || $this->complexityDiff->cognitiveTotalDelta < 0;
+        return [
+            $this->complexityDiff->cognitiveMaxDelta,
+            $this->complexityDiff->cyclomaticMaxDelta,
+            $this->complexityDiff->cognitiveTotalDelta,
+            $this->complexityDiff->cyclomaticTotalDelta,
+        ] <=> [0, 0, 0, 0];
     }
 
     public function regressionCount(): int
@@ -200,6 +200,7 @@ final readonly class UnifiedItemRow
             $this->complexityDiff->cognitiveMaxDelta,
             $this->complexityDiff->cyclomaticMaxDelta,
             $this->complexityDiff->cognitiveTotalDelta,
+            $this->complexityDiff->cyclomaticTotalDelta,
             0,
         );
     }
@@ -214,6 +215,7 @@ final readonly class UnifiedItemRow
             $this->complexityDiff->cognitiveMaxDelta,
             $this->complexityDiff->cyclomaticMaxDelta,
             $this->complexityDiff->cognitiveTotalDelta,
+            $this->complexityDiff->cyclomaticTotalDelta,
             0,
         );
     }
