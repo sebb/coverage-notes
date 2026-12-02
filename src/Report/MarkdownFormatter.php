@@ -42,7 +42,7 @@ final readonly class MarkdownFormatter
 
         if ($diff->baseline === null) {
             return implode("\n", [
-                sprintf('### 📊 Test Coverage: %.2f%%', $project->percentage),
+                sprintf('### %s Test Coverage: %.2f%%', ReportIcon::Summary->value, $project->percentage),
                 '',
                 sprintf(
                     '%d/%d statements%s · *No baseline coverage note found*',
@@ -90,7 +90,7 @@ final readonly class MarkdownFormatter
     private function formatMultiMetric(QualityDiff $diff, float $newFileCoverageThreshold = 0.0): string
     {
         $lines = [
-            '### 📊 Quality Summary',
+            sprintf('### %s Quality Summary', ReportIcon::Summary->value),
             '',
             $this->formatBaselineHeaderLine($diff),
             '',
@@ -150,16 +150,16 @@ final readonly class MarkdownFormatter
 
         $headers = ['Class / File'];
         if ($includeCoverage) {
-            $headers[] = '🛡️ Coverage';
+            $headers[] = ReportIcon::TestCoverage->value . ' Coverage';
         }
         if ($includeCrap) {
-            $headers[] = '💩 CRAP';
+            $headers[] = ReportIcon::Crap->value . ' CRAP';
         }
         if ($includeComplexity) {
-            $headers[] = '🧠 Complexity (max)';
+            $headers[] = ReportIcon::CognitiveComplexity->value . ' Complexity (max)';
         }
         if ($includeTypes) {
-            $headers[] = '🧩 Types';
+            $headers[] = ReportIcon::TypeCoverage->value . ' Types';
         }
 
         $tableLines = [
@@ -191,8 +191,8 @@ final readonly class MarkdownFormatter
     ): string {
         $escapedName = str_replace('|', '\|', $row->name);
         $nameCell = match (true) {
-            $row->isRemovedEverywhere() => sprintf('🗑️ ~~`%s`~~', $escapedName),
-            $row->isAddedEverywhere() => sprintf('🆕 `%s`', $escapedName),
+            $row->isRemovedEverywhere() => sprintf('%s ~~`%s`~~', ReportIcon::Removed->value, $escapedName),
+            $row->isAddedEverywhere() => sprintf('%s `%s`', ReportIcon::Added->value, $escapedName),
             default => sprintf('`%s`', $escapedName),
         };
         $cells = [$nameCell];
@@ -252,21 +252,23 @@ final readonly class MarkdownFormatter
         float $newFileCoverageThreshold,
     ): string {
         if ($diff->isNewWithLowCoverage($newFileCoverageThreshold)) {
-            $badge = $addedEverywhere ? '⚠️ **Low**' : '⚠️ **New (low)**';
+            $badge = $addedEverywhere
+                ? ReportIcon::Warning->value . ' **Low**'
+                : ReportIcon::Warning->value . ' **New (low)**';
 
             return sprintf('%.2f%% %s (%d/%d)', $curr->percentage, $badge, $curr->covered, $curr->statements);
         }
 
         return $addedEverywhere
             ? sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements)
-            : sprintf('%.2f%% 🆕 (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
+            : sprintf('%.2f%% %s (%d/%d)', $curr->percentage, ReportIcon::Added->value, $curr->covered, $curr->statements);
     }
 
     private function formatRemovedRatioCell(float $percentage, int $numerator, int $denominator, bool $removedEverywhere): string
     {
         return $removedEverywhere
             ? sprintf('~~%.2f%% (%d/%d)~~', $percentage, $numerator, $denominator)
-            : sprintf('~~%.2f%%~~ 🗑️ (~~%d/%d~~)', $percentage, $numerator, $denominator);
+            : sprintf('~~%.2f%%~~ %s (~~%d/%d~~)', $percentage, ReportIcon::Removed->value, $numerator, $denominator);
     }
 
     private function formatUnifiedCrapCell(UnifiedItemRow $row): string
@@ -275,7 +277,7 @@ final readonly class MarkdownFormatter
         if ($diff?->type === ItemChangeType::Removed && $diff->baseline?->maxCrap !== null) {
             return $row->isRemovedEverywhere()
                 ? sprintf('~~%.2f~~', $diff->baseline->maxCrap)
-                : sprintf('~~%.2f~~ 🗑️', $diff->baseline->maxCrap);
+                : sprintf('~~%.2f~~ %s', $diff->baseline->maxCrap, ReportIcon::Removed->value);
         }
 
         $maxCrap = $row->currentCoverage?->maxCrap;
@@ -290,7 +292,7 @@ final readonly class MarkdownFormatter
 
             return $row->isAddedEverywhere()
                 ? sprintf('%.2f%s', $maxCrap, $hotspots)
-                : sprintf('%.2f%s 🆕', $maxCrap, $hotspots);
+                : sprintf('%.2f%s %s', $maxCrap, $hotspots, ReportIcon::Added->value);
         }
 
         if ($diff?->type === ItemChangeType::Modified && $diff->maxCrapDelta !== null && $diff->maxCrapDelta !== 0.0) {
@@ -311,7 +313,7 @@ final readonly class MarkdownFormatter
 
         if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
             return $diff->baseline !== null
-                ? sprintf($row->isRemovedEverywhere() ? '~~%s~~' : '~~%s~~ 🗑️', $this->formatComplexitySnapshot($diff->baseline))
+                ? sprintf($row->isRemovedEverywhere() ? '~~%s~~' : '~~%s~~ ' . ReportIcon::Removed->value, $this->formatComplexitySnapshot($diff->baseline))
                 : '—';
         }
 
@@ -320,7 +322,7 @@ final readonly class MarkdownFormatter
         if ($diff->type === ItemChangeType::Added) {
             $snapshot = $this->formatComplexitySnapshot($curr);
 
-            return $row->isAddedEverywhere() ? $snapshot : sprintf('%s 🆕', $snapshot);
+            return $row->isAddedEverywhere() ? $snapshot : sprintf('%s %s', $snapshot, ReportIcon::Added->value);
         }
 
         return $this->formatModifiedComplexityCell($row, $diff, $curr);
@@ -392,7 +394,7 @@ final readonly class MarkdownFormatter
         if ($diff->type === ItemChangeType::Added) {
             return $row->isAddedEverywhere()
                 ? sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total)
-                : sprintf('%.2f%% 🆕 (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
+                : sprintf('%.2f%% %s (%d/%d)', $curr->percentage, ReportIcon::Added->value, $curr->typed, $curr->total);
         }
 
         if ($diff->percentageDelta !== 0.0) {
@@ -455,7 +457,7 @@ final readonly class MarkdownFormatter
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
         $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
 
-        return sprintf('| 🛡️ Test Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| %s Test Coverage | %s | %s | %s |', ReportIcon::TestCoverage->value, $baseStr, $currStr, $changeStr);
     }
 
     private function formatCrapSummaryRow(CoverageDiff $diff): string
@@ -473,7 +475,7 @@ final readonly class MarkdownFormatter
             missingBaselineText: '—',
         );
 
-        return sprintf('| 💩 Max CRAP | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| %s Max CRAP | %s | %s | %s |', ReportIcon::Crap->value, $baseStr, $currStr, $changeStr);
     }
 
     private function formatCognitiveSummaryRow(ComplexityDiff $diff): string
@@ -492,7 +494,7 @@ final readonly class MarkdownFormatter
             $diff->cognitiveHotspotsDelta ?? 0,
         );
 
-        return sprintf('| 🧠 Cognitive Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| %s Cognitive Complexity | %s | %s | %s |', ReportIcon::CognitiveComplexity->value, $baseStr, $currStr, $changeStr);
     }
 
     private function formatCyclomaticSummaryRow(ComplexityDiff $diff): string
@@ -507,7 +509,7 @@ final readonly class MarkdownFormatter
             $diff->cyclomaticAvgDelta,
         );
 
-        return sprintf('| 🕸️ Cyclomatic Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| %s Cyclomatic Complexity | %s | %s | %s |', ReportIcon::CyclomaticComplexity->value, $baseStr, $currStr, $changeStr);
     }
 
     private function formatTypeSummaryRow(TypeCoverageDiff $diff): string
@@ -519,7 +521,7 @@ final readonly class MarkdownFormatter
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
         $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
 
-        return sprintf('| 🧩 Type Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| %s Type Coverage | %s | %s | %s |', ReportIcon::TypeCoverage->value, $baseStr, $currStr, $changeStr);
     }
 
     private function formatCrapInlineSuffix(?float $maxCrap, ?float $delta, ?int $hotspots): string
@@ -559,7 +561,7 @@ final readonly class MarkdownFormatter
     private function formatComplexitySummaryChange(?int $maxDelta, ?float $avgDelta, int $hotspotsDelta = 0): string
     {
         if ($maxDelta === null || $avgDelta === null) {
-            return '🆕 No baseline';
+            return ReportIcon::Added->value . ' No baseline';
         }
 
         if ($maxDelta === 0 && $avgDelta === 0.0 && $hotspotsDelta === 0) {
@@ -586,7 +588,7 @@ final readonly class MarkdownFormatter
         ?float $delta,
         string $suffix = '%',
         bool $lowerIsBetter = false,
-        string $missingBaselineText = '🆕 No baseline',
+        string $missingBaselineText = ReportIcon::Added->value . ' No baseline',
     ): string {
         if ($delta === null) {
             return $missingBaselineText;
@@ -609,9 +611,9 @@ final readonly class MarkdownFormatter
         $score = $lowerIsBetter ? -$direction : $direction;
 
         return match (true) {
-            $score > 0 => '🟢',
-            $score < 0 => '🔴',
-            default => '⚪',
+            $score > 0 => ReportIcon::Improved->value,
+            $score < 0 => ReportIcon::Regressed->value,
+            default => ReportIcon::Unchanged->value,
         };
     }
 
@@ -653,9 +655,10 @@ final readonly class MarkdownFormatter
             $statementsStr = $baseline !== null ? sprintf('~~%d/%d~~', $baseline->covered, $baseline->statements) : '—';
 
             return sprintf(
-                '| ~~`%s`~~ | %s | 🗑️ Removed | %s |',
+                '| ~~`%s`~~ | %s | %s Removed | %s |',
                 $escapedName,
                 $coverageStr,
+                ReportIcon::Removed->value,
                 $statementsStr,
             );
         }
@@ -663,7 +666,9 @@ final readonly class MarkdownFormatter
         $current = $itemDiff->current;
         $coverageStr = $current !== null ? sprintf('%.2f%%', $current->percentage) : '—';
         $changeStr = $itemDiff->type === ItemChangeType::Added
-            ? ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold) ? '⚠️ **New (low coverage)**' : '🆕 New')
+            ? ($itemDiff->isNewWithLowCoverage($newFileCoverageThreshold)
+                ? ReportIcon::Warning->value . ' **New (low coverage)**'
+                : ReportIcon::Added->value . ' New')
             : $this->formatFloatDeltaBadge($itemDiff->percentageDelta);
 
         if (
