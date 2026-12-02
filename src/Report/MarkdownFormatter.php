@@ -150,16 +150,16 @@ final readonly class MarkdownFormatter
 
         $headers = ['Class / File'];
         if ($includeCoverage) {
-            $headers[] = 'Coverage';
+            $headers[] = '🛡️ Coverage';
         }
         if ($includeCrap) {
-            $headers[] = 'CRAP';
+            $headers[] = '💩 CRAP';
         }
         if ($includeComplexity) {
-            $headers[] = 'Complexity (max)';
+            $headers[] = '🧠 Complexity (max)';
         }
         if ($includeTypes) {
-            $headers[] = 'Types';
+            $headers[] = '🧩 Types';
         }
 
         $tableLines = [
@@ -455,7 +455,7 @@ final readonly class MarkdownFormatter
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
         $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
 
-        return sprintf('| Test Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| 🛡️ Test Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
 
     private function formatCrapSummaryRow(CoverageDiff $diff): string
@@ -473,7 +473,7 @@ final readonly class MarkdownFormatter
             missingBaselineText: '—',
         );
 
-        return sprintf('| Max CRAP | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| 💩 Max CRAP | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
 
     private function formatCognitiveSummaryRow(ComplexityDiff $diff): string
@@ -492,7 +492,7 @@ final readonly class MarkdownFormatter
             $diff->cognitiveHotspotsDelta ?? 0,
         );
 
-        return sprintf('| Cognitive Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| 🧠 Cognitive Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
 
     private function formatCyclomaticSummaryRow(ComplexityDiff $diff): string
@@ -507,7 +507,7 @@ final readonly class MarkdownFormatter
             $diff->cyclomaticAvgDelta,
         );
 
-        return sprintf('| Cyclomatic Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| 🕸️ Cyclomatic Complexity | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
 
     private function formatTypeSummaryRow(TypeCoverageDiff $diff): string
@@ -519,7 +519,7 @@ final readonly class MarkdownFormatter
         $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
         $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
 
-        return sprintf('| Type Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
+        return sprintf('| 🧩 Type Coverage | %s | %s | %s |', $baseStr, $currStr, $changeStr);
     }
 
     private function formatCrapInlineSuffix(?float $maxCrap, ?float $delta, ?int $hotspots): string

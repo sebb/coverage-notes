@@ -301,12 +301,12 @@ final class FormatterTest extends TestCase
         $markdown = $this->createMarkdownFormatter()->format($qualityDiff);
         self::assertStringContainsString('### 📊 Quality Summary', $markdown);
         self::assertStringContainsString('Compared against `1234567`', $markdown);
-        self::assertStringContainsString('| Test Coverage | 80.00% | 86.00% (86/100) | 🟢 **+6.00%** |', $markdown);
-        self::assertStringContainsString('| Max CRAP | 22.00 | 14.00 | 🟢 **-8.00** |', $markdown);
-        self::assertStringContainsString('| Cognitive Complexity | max 10 · avg 2.50 | max 6 · avg 1.83 | 🟢 **max -4 · avg -0.67** |', $markdown);
-        self::assertStringContainsString('| Cyclomatic Complexity | max 8 · avg 3.00 | max 6 · avg 2.33 | 🟢 **max -2 · avg -0.67** |', $markdown);
-        self::assertStringContainsString('| Type Coverage | 90.00% | 100.00% (20/20) | 🟢 **+10.00%** |', $markdown);
-        self::assertStringContainsString("<details>\n<summary><strong>Changed Classes / Files</strong> (1)</summary>\n\n| Class / File | Coverage | Complexity (max) | Types |", $markdown);
+        self::assertStringContainsString('| 🛡️ Test Coverage | 80.00% | 86.00% (86/100) | 🟢 **+6.00%** |', $markdown);
+        self::assertStringContainsString('| 💩 Max CRAP | 22.00 | 14.00 | 🟢 **-8.00** |', $markdown);
+        self::assertStringContainsString('| 🧠 Cognitive Complexity | max 10 · avg 2.50 | max 6 · avg 1.83 | 🟢 **max -4 · avg -0.67** |', $markdown);
+        self::assertStringContainsString('| 🕸️ Cyclomatic Complexity | max 8 · avg 3.00 | max 6 · avg 2.33 | 🟢 **max -2 · avg -0.67** |', $markdown);
+        self::assertStringContainsString('| 🧩 Type Coverage | 90.00% | 100.00% (20/20) | 🟢 **+10.00%** |', $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Changed Classes / Files</strong> (1)</summary>\n\n| Class / File | 🛡️ Coverage | 🧠 Complexity (max) | 🧩 Types |", $markdown);
         self::assertStringContainsString('| `App\Service\OrderService` | 82.00% 🟢 **+12.00%** (41/50) | 🟢 cog 6 (**-4**, tot 6, **-4**) · cyc 6 (**-2**, tot 8, **-4**) | 100.00% 🟢 **+10.00%** (20/20) |', $markdown);
         self::assertStringNotContainsString('Test Coverage Changes', $markdown);
         self::assertStringNotContainsString('Complexity Changes', $markdown);
@@ -368,11 +368,11 @@ final class FormatterTest extends TestCase
 
         $markdown = $this->createMarkdownFormatter()->format($multiNoBaseDiff);
         self::assertStringContainsString('*No baseline quality note found*', $markdown);
-        self::assertStringContainsString('| Test Coverage | — | 85.00% (85/100) | 🆕 No baseline |', $markdown);
-        self::assertStringContainsString('| Max CRAP | — | 42.50 (2 > 30) | — |', $markdown);
-        self::assertStringContainsString('| Cognitive Complexity | — | max 16 · avg 9.00 (1 > 15) | 🆕 No baseline |', $markdown);
-        self::assertStringContainsString('| Cyclomatic Complexity | — | max 4 · avg 3.00 | 🆕 No baseline |', $markdown);
-        self::assertStringContainsString('| Type Coverage | — | 90.00% (9/10) | 🆕 No baseline |', $markdown);
+        self::assertStringContainsString('| 🛡️ Test Coverage | — | 85.00% (85/100) | 🆕 No baseline |', $markdown);
+        self::assertStringContainsString('| 💩 Max CRAP | — | 42.50 (2 > 30) | — |', $markdown);
+        self::assertStringContainsString('| 🧠 Cognitive Complexity | — | max 16 · avg 9.00 (1 > 15) | 🆕 No baseline |', $markdown);
+        self::assertStringContainsString('| 🕸️ Cyclomatic Complexity | — | max 4 · avg 3.00 | 🆕 No baseline |', $markdown);
+        self::assertStringContainsString('| 🧩 Type Coverage | — | 90.00% (9/10) | 🆕 No baseline |', $markdown);
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($multiNoBaseDiff, $consoleOutput);
@@ -466,11 +466,11 @@ final class FormatterTest extends TestCase
 
         $markdown = $this->createMarkdownFormatter()->format($diff);
         self::assertStringContainsString('Compared against `fedcba9` *(3 commits behind target)*', $markdown);
-        self::assertStringContainsString('| Test Coverage | 90.00% | 84.00% (84/100) | 🔴 **-6.00%** |', $markdown);
-        self::assertStringContainsString('| Max CRAP | 25.00 | 40.00 (1 > 30) | 🔴 **+15.00** |', $markdown);
-        self::assertStringContainsString('| Cognitive Complexity | max 18 · avg 4.00 (1 > 15) | max 20 · avg 4.73 (2 > 15) | 🔴 **max +2 · avg +0.73 · hotspots +1** |', $markdown);
-        self::assertStringContainsString('| Cyclomatic Complexity | max 10 · avg 3.00 | max 12 · avg 2.91 | 🔴 **max +2 · avg -0.09** |', $markdown);
-        self::assertStringContainsString('| Type Coverage | 90.00% | 80.00% (16/20) | 🔴 **-10.00%** |', $markdown);
+        self::assertStringContainsString('| 🛡️ Test Coverage | 90.00% | 84.00% (84/100) | 🔴 **-6.00%** |', $markdown);
+        self::assertStringContainsString('| 💩 Max CRAP | 25.00 | 40.00 (1 > 30) | 🔴 **+15.00** |', $markdown);
+        self::assertStringContainsString('| 🧠 Cognitive Complexity | max 18 · avg 4.00 (1 > 15) | max 20 · avg 4.73 (2 > 15) | 🔴 **max +2 · avg +0.73 · hotspots +1** |', $markdown);
+        self::assertStringContainsString('| 🕸️ Cyclomatic Complexity | max 10 · avg 3.00 | max 12 · avg 2.91 | 🔴 **max +2 · avg -0.09** |', $markdown);
+        self::assertStringContainsString('| 🧩 Type Coverage | 90.00% | 80.00% (16/20) | 🔴 **-10.00%** |', $markdown);
 
         self::assertStringContainsString('| `App\WorseMax` | — | 🔴 cog 9 (**+5**, tot 12, **+6**) · cyc 6 (**+3**, tot 8, **+4**) | — |', $markdown);
         self::assertStringContainsString('| `App\WorseTotalOnly` | — | 🔴 cog 4 (tot 10, **+4**) · cyc 3 (tot 8, **+2**) | — |', $markdown);
@@ -504,11 +504,11 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesBase, $typesBase, 'fedcba987654'),
         );
         $unchangedMarkdown = $this->createMarkdownFormatter()->format($unchangedDiff);
-        self::assertStringContainsString('| Test Coverage | 90.00% | 90.00% (90/100) | ⚪ Unchanged |', $unchangedMarkdown);
-        self::assertStringContainsString('| Max CRAP | 25.00 | 25.00 | ⚪ Unchanged |', $unchangedMarkdown);
-        self::assertStringContainsString('| Cognitive Complexity | max 18 · avg 4.00 (1 > 15) | max 18 · avg 4.00 (1 > 15) | ⚪ Unchanged |', $unchangedMarkdown);
-        self::assertStringContainsString('| Cyclomatic Complexity | max 10 · avg 3.00 | max 10 · avg 3.00 | ⚪ Unchanged |', $unchangedMarkdown);
-        self::assertStringContainsString('| Type Coverage | 90.00% | 90.00% (18/20) | ⚪ Unchanged |', $unchangedMarkdown);
+        self::assertStringContainsString('| 🛡️ Test Coverage | 90.00% | 90.00% (90/100) | ⚪ Unchanged |', $unchangedMarkdown);
+        self::assertStringContainsString('| 💩 Max CRAP | 25.00 | 25.00 | ⚪ Unchanged |', $unchangedMarkdown);
+        self::assertStringContainsString('| 🧠 Cognitive Complexity | max 18 · avg 4.00 (1 > 15) | max 18 · avg 4.00 (1 > 15) | ⚪ Unchanged |', $unchangedMarkdown);
+        self::assertStringContainsString('| 🕸️ Cyclomatic Complexity | max 10 · avg 3.00 | max 10 · avg 3.00 | ⚪ Unchanged |', $unchangedMarkdown);
+        self::assertStringContainsString('| 🧩 Type Coverage | 90.00% | 90.00% (18/20) | ⚪ Unchanged |', $unchangedMarkdown);
 
         $unchangedConsole = new BufferedOutput();
         (new ConsoleFormatter())->render($unchangedDiff, $unchangedConsole);
@@ -838,7 +838,7 @@ final class FormatterTest extends TestCase
 
         $markdown = $this->createMarkdownFormatter()->format($diff, newFileCoverageThreshold: 50.0);
 
-        self::assertStringContainsString("<details>\n<summary><strong>Changed Classes / Files</strong> (16)</summary>\n\n| Class / File | Coverage | CRAP | Complexity (max) | Types |\n| :--- | :--- | :--- | :--- | :--- |\n", $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Changed Classes / Files</strong> (16)</summary>\n\n| Class / File | 🛡️ Coverage | 💩 CRAP | 🧠 Complexity (max) | 🧩 Types |\n| :--- | :--- | :--- | :--- | :--- |\n", $markdown);
 
         $expectedOrder = [
             '| `App\MultiRegress` | 70.00% 🔴 **-20.00%** (14/20) | 18.00 🔴 **+8.00** | 🔴 cog 7 (**+4**, tot 8, **+4**) · cyc 5 (**+2**, tot 6, **+2**) | — |',
@@ -873,9 +873,9 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
         );
         $sourceOnlyMd = $this->createMarkdownFormatter()->format($sourceOnlyDiff);
-        self::assertStringContainsString('| Class / File | Complexity (max) | Types |', $sourceOnlyMd);
-        self::assertStringNotContainsString('| Coverage |', $sourceOnlyMd);
-        self::assertStringNotContainsString('| CRAP |', $sourceOnlyMd);
+        self::assertStringContainsString('| Class / File | 🧠 Complexity (max) | 🧩 Types |', $sourceOnlyMd);
+        self::assertStringNotContainsString('| 🛡️ Coverage |', $sourceOnlyMd);
+        self::assertStringNotContainsString('| 💩 CRAP |', $sourceOnlyMd);
 
         // Dynamic columns: coverage without CRAP omits CRAP column
         $noCrapCovBase = new CoverageSummary(new ItemMetrics(10, 8), ['App\A' => new ItemMetrics(10, 8)]);
@@ -885,8 +885,8 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
         );
         $noCrapMd = $this->createMarkdownFormatter()->format($noCrapDiff);
-        self::assertStringContainsString('| Class / File | Coverage | Types |', $noCrapMd);
-        self::assertStringNotContainsString('| CRAP |', $noCrapMd);
+        self::assertStringContainsString('| Class / File | 🛡️ Coverage | 🧩 Types |', $noCrapMd);
+        self::assertStringNotContainsString('| 💩 CRAP |', $noCrapMd);
     }
 
     public function testUnifiedTableWholeDocumentExactOutputPipeEscapingAndMixedAddedRow(): void
@@ -943,16 +943,16 @@ Compared against `abc1234`
 
 | Metric | Baseline | Current | Change |
 | :--- | ---: | ---: | :--- |
-| Test Coverage | 80.00% | 90.00% (90/100) | 🟢 **+10.00%** |
-| Max CRAP | 12.00 | 8.00 | 🟢 **-4.00** |
-| Cognitive Complexity | max 5 · avg 3.00 | max 3 · avg 3.00 | 🟢 **max -2** |
-| Cyclomatic Complexity | max 4 · avg 3.00 | max 3 · avg 3.00 | 🟢 **max -1** |
-| Type Coverage | 80.00% | 90.00% (9/10) | 🟢 **+10.00%** |
+| 🛡️ Test Coverage | 80.00% | 90.00% (90/100) | 🟢 **+10.00%** |
+| 💩 Max CRAP | 12.00 | 8.00 | 🟢 **-4.00** |
+| 🧠 Cognitive Complexity | max 5 · avg 3.00 | max 3 · avg 3.00 | 🟢 **max -2** |
+| 🕸️ Cyclomatic Complexity | max 4 · avg 3.00 | max 3 · avg 3.00 | 🟢 **max -1** |
+| 🧩 Type Coverage | 80.00% | 90.00% (9/10) | 🟢 **+10.00%** |
 
 <details>
 <summary><strong>Changed Classes / Files</strong> (1)</summary>
 
-| Class / File | Coverage | CRAP | Complexity (max) | Types |
+| Class / File | 🛡️ Coverage | 💩 CRAP | 🧠 Complexity (max) | 🧩 Types |
 | :--- | :--- | :--- | :--- | :--- |
 | `src/foo\|bar.php` | 90.00% 🟢 **+10.00%** (9/10) | 6.00 🟢 **-4.00** | 🟢 cog 3 (**-2**, tot 6) · cyc 3 (**-1**, tot 6) | 90.00% 🟢 **+10.00%** (9/10) |
 
