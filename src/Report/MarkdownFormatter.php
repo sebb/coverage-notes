@@ -18,7 +18,7 @@ use Sebb\QualityNotes\Diff\TypeCoverageDiff;
 final readonly class MarkdownFormatter
 {
     public function __construct(
-        private UnifiedItemTableBuilder $unifiedTableBuilder = new UnifiedItemTableBuilder(),
+        private UnifiedItemTableBuilder $unifiedTableBuilder,
     ) {
     }
 

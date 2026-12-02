@@ -18,6 +18,7 @@ use Sebb\QualityNotes\Diff\TypeCoverageDiffer;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
 use Sebb\QualityNotes\Report\JsonFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Report\UnifiedItemTableBuilder;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Types\TypeBucket;
 use Sebb\QualityNotes\Types\TypeCoverageMetrics;
@@ -38,7 +39,7 @@ final class FormatterTest extends TestCase
         (new ConsoleFormatter())->render($diff, $consoleOutput);
         self::assertStringContainsString('Test Coverage: 80.00% (40/50 statements) — no baseline note found', $consoleOutput->fetch());
 
-        $markdown = (new MarkdownFormatter())->format($diff);
+        $markdown = $this->createMarkdownFormatter()->format($diff);
         self::assertStringContainsString('### 📊 Test Coverage: 80.00%', $markdown);
         self::assertStringContainsString('40/50 statements · *No baseline coverage note found*', $markdown);
 
@@ -69,7 +70,7 @@ final class FormatterTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/(?<!\d)0\.00%/', $consoleText);
         self::assertStringContainsString('No item-level coverage changes.', $consoleText);
 
-        $markdown = (new MarkdownFormatter())->format($diff);
+        $markdown = $this->createMarkdownFormatter()->format($diff);
         self::assertStringContainsString('### ⚪ Test Coverage: 80.00%', $markdown);
         self::assertStringContainsString('No coverage changes vs `abc1234` · 40/50 statements', $markdown);
         self::assertStringNotContainsString('➔', $markdown);
@@ -111,7 +112,7 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('App\Service\DroppedService', $consoleText);
         self::assertStringContainsString('was 20/20', $consoleText);
 
-        $markdown = (new MarkdownFormatter())->format($diff);
+        $markdown = $this->createMarkdownFormatter()->format($diff);
         self::assertStringContainsString('### 🔴 Test Coverage: 80.00% (-5.00%)', $markdown);
         self::assertStringContainsString('Down from 85.00% vs `fedcba9` *(2 commits behind target)* · 80/100 statements', $markdown);
         self::assertStringContainsString('| `App\Service\DroppedService` | 70.00% | 🔴 **-20.00%** | 35/50 |', $markdown);
@@ -157,7 +158,7 @@ final class FormatterTest extends TestCase
         );
 
         $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'b6c5271abcdef'));
-        $markdown = (new MarkdownFormatter())->format($diff);
+        $markdown = $this->createMarkdownFormatter()->format($diff);
 
         self::assertStringContainsString('### ⚪ Test Coverage: 80.00%', $markdown);
         self::assertStringContainsString('Unchanged vs `b6c5271` · 124/155 statements', $markdown);
@@ -200,7 +201,7 @@ final class FormatterTest extends TestCase
         );
 
         $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'abcdef123456'));
-        $markdown = (new MarkdownFormatter())->format($diff);
+        $markdown = $this->createMarkdownFormatter()->format($diff);
 
         self::assertStringContainsString('| `src/foo\|bar.php` | 90.00% | 🆕 New | 18/20 |', $markdown);
         self::assertStringContainsString('| ~~`src/old\|file.php`~~ | ~~80.00%~~ | 🗑️ Removed | ~~8/10~~ |', $markdown);
@@ -293,7 +294,7 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, '1234567abcdef'),
         );
 
-        $markdown = (new MarkdownFormatter())->format($qualityDiff);
+        $markdown = $this->createMarkdownFormatter()->format($qualityDiff);
         self::assertStringContainsString('### 📊 Quality Summary', $markdown);
         self::assertStringContainsString('Compared against `1234567`', $markdown);
         self::assertStringContainsString('| Test Coverage | 80.00% | 86.00% (86/100) | 🟢 **+6.00%** |', $markdown);
@@ -329,10 +330,10 @@ final class FormatterTest extends TestCase
         $coverageOnlyDiff = new QualityDiff(
             coverage: (new CoverageDiffer())->diff($covCurr, $covBase, 'abc1234'),
         );
-        $coverageOnlyMd = (new MarkdownFormatter())->format($coverageOnlyDiff);
+        $coverageOnlyMd = $this->createMarkdownFormatter()->format($coverageOnlyDiff);
         self::assertStringContainsString('Max CRAP 42.50 (+22.50), 2 > 30', $coverageOnlyMd);
 
-        $flatCrapMd = (new MarkdownFormatter())->format(new QualityDiff(
+        $flatCrapMd = $this->createMarkdownFormatter()->format(new QualityDiff(
             coverage: (new CoverageDiffer())->diff($covBase, $covBase, 'abc1234'),
         ));
         self::assertStringContainsString('90/100 statements · Max CRAP 20.00', $flatCrapMd);
@@ -361,7 +362,7 @@ final class FormatterTest extends TestCase
             )),
         );
 
-        $markdown = (new MarkdownFormatter())->format($multiNoBaseDiff);
+        $markdown = $this->createMarkdownFormatter()->format($multiNoBaseDiff);
         self::assertStringContainsString('*No baseline quality note found*', $markdown);
         self::assertStringContainsString('| Test Coverage | — | 85.00% (85/100) | 🆕 No baseline |', $markdown);
         self::assertStringContainsString('| Max CRAP | — | 42.50 (2 > 30) | — |', $markdown);
@@ -459,7 +460,7 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'fedcba987654', commitsBehindTarget: 3),
         );
 
-        $markdown = (new MarkdownFormatter())->format($diff);
+        $markdown = $this->createMarkdownFormatter()->format($diff);
         self::assertStringContainsString('Compared against `fedcba9` *(3 commits behind target)*', $markdown);
         self::assertStringContainsString('| Test Coverage | 90.00% | 84.00% (84/100) | 🔴 **-6.00%** |', $markdown);
         self::assertStringContainsString('| Max CRAP | 25.00 | 40.00 (1 > 30) | 🔴 **+15.00** |', $markdown);
@@ -498,7 +499,7 @@ final class FormatterTest extends TestCase
             complexity: (new ComplexityDiffer())->diff($complexityBase, $complexityBase, 'fedcba987654'),
             types: (new TypeCoverageDiffer())->diff($typesBase, $typesBase, 'fedcba987654'),
         );
-        $unchangedMarkdown = (new MarkdownFormatter())->format($unchangedDiff);
+        $unchangedMarkdown = $this->createMarkdownFormatter()->format($unchangedDiff);
         self::assertStringContainsString('| Test Coverage | 90.00% | 90.00% (90/100) | ⚪ Unchanged |', $unchangedMarkdown);
         self::assertStringContainsString('| Max CRAP | 25.00 | 25.00 | ⚪ Unchanged |', $unchangedMarkdown);
         self::assertStringContainsString('| Cognitive Complexity | max 18 · avg 4.00 (1 > 15) | max 18 · avg 4.00 (1 > 15) | ⚪ Unchanged |', $unchangedMarkdown);
@@ -577,7 +578,7 @@ final class FormatterTest extends TestCase
         $diff = new QualityDiff(coverage: (new CoverageDiffer())->diff($current, $baseline, 'abcdef123456'));
 
         // Default threshold (0.0): only 0%-covered non-empty new file is flagged
-        $defaultMarkdown = (new MarkdownFormatter())->format($diff);
+        $defaultMarkdown = $this->createMarkdownFormatter()->format($diff);
         self::assertStringContainsString('| `App\Service\ZeroNewService` | 0.00% | ⚠️ **New (low coverage)** | 0/10 |', $defaultMarkdown);
         self::assertStringContainsString('| `App\Service\LowNewService` | 50.00% | 🆕 New | 5/10 |', $defaultMarkdown);
         self::assertStringContainsString('| `App\Service\EmptyNewService` | 100.00% | 🆕 New | 0/0 |', $defaultMarkdown);
@@ -589,7 +590,7 @@ final class FormatterTest extends TestCase
         self::assertMatchesRegularExpression('/NEW \(LOW\).*App\\\\Service\\\\ZeroNewService.*low/s', $defaultConsoleText);
 
         // Custom threshold (80.0): flags 0% and 50%, leaves 80% and 90% as normal New, sorts low-coverage new first
-        $customMarkdown = (new MarkdownFormatter())->format($diff, newFileCoverageThreshold: 80.0);
+        $customMarkdown = $this->createMarkdownFormatter()->format($diff, newFileCoverageThreshold: 80.0);
         $expectedOrder = [
             '| `App\Service\DropService` | 80.00% | 🔴 **-10.00%** | 24/30 |',
             '| `App\Service\ZeroNewService` | 0.00% | ⚠️ **New (low coverage)** | 0/10 |',
@@ -732,7 +733,7 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('vs bbb2222 | avg 2.00', $consoleText);
         self::assertStringContainsString('vs bbb2222 | 4/4 declarations', $consoleText);
 
-        $markdown = (new MarkdownFormatter())->format($diff);
+        $markdown = $this->createMarkdownFormatter()->format($diff);
         self::assertStringContainsString(
             'Compared against Test Coverage: `aaa1111` *(2 commits behind target)* · Complexity, Types: `bbb2222`',
             $markdown,
@@ -831,7 +832,7 @@ final class FormatterTest extends TestCase
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
         );
 
-        $markdown = (new MarkdownFormatter())->format($diff, newFileCoverageThreshold: 50.0);
+        $markdown = $this->createMarkdownFormatter()->format($diff, newFileCoverageThreshold: 50.0);
 
         $expectedOrder = [
             '| `App\MultiRegress` | 70.00% 🔴 **-20.00%** (14/20) | 18.00 🔴 **+8.00** | 🔴 cog 7 (**+4**) · cyc 5 (**+2**) | — |',
@@ -865,7 +866,7 @@ final class FormatterTest extends TestCase
             complexity: (new ComplexityDiffer())->diff($compCurr, $compBase, 'abc1234'),
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
         );
-        $sourceOnlyMd = (new MarkdownFormatter())->format($sourceOnlyDiff);
+        $sourceOnlyMd = $this->createMarkdownFormatter()->format($sourceOnlyDiff);
         self::assertStringContainsString('| Class / File | Complexity (max) | Types |', $sourceOnlyMd);
         self::assertStringNotContainsString('| Coverage |', $sourceOnlyMd);
         self::assertStringNotContainsString('| CRAP |', $sourceOnlyMd);
@@ -877,8 +878,13 @@ final class FormatterTest extends TestCase
             coverage: (new CoverageDiffer())->diff($noCrapCovCurr, $noCrapCovBase, 'abc1234'),
             types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
         );
-        $noCrapMd = (new MarkdownFormatter())->format($noCrapDiff);
+        $noCrapMd = $this->createMarkdownFormatter()->format($noCrapDiff);
         self::assertStringContainsString('| Class / File | Coverage | Types |', $noCrapMd);
         self::assertStringNotContainsString('| CRAP |', $noCrapMd);
+    }
+
+    private function createMarkdownFormatter(): MarkdownFormatter
+    {
+        return new MarkdownFormatter(new UnifiedItemTableBuilder());
     }
 }

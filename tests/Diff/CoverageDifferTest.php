@@ -12,6 +12,7 @@ use Sebb\QualityNotes\Diff\ItemChangeType;
 use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
+use Sebb\QualityNotes\Report\UnifiedItemTableBuilder;
 
 final class CoverageDifferTest extends TestCase
 {
@@ -46,7 +47,7 @@ final class CoverageDifferTest extends TestCase
         self::assertSame(10.0, $diff->changedItems['App\Service\PaymentService']->percentageDelta);
         self::assertSame(ItemChangeType::Added, $diff->changedItems['App\Validator\CouponValidator']->type);
 
-        $markdown = (new MarkdownFormatter())->format(new QualityDiff(coverage: $diff));
+        $markdown = (new MarkdownFormatter(new UnifiedItemTableBuilder()))->format(new QualityDiff(coverage: $diff));
         self::assertStringContainsString('### 🟢 Test Coverage: 85.00% (+5.00%)', $markdown);
         self::assertStringContainsString('Up from 80.00% vs `a1b2c3d` · 85/100 statements', $markdown);
         self::assertStringContainsString('| `App\Validator\CouponValidator` | 100.00% | 🆕 New | 20/20 |', $markdown);
