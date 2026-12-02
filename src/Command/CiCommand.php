@@ -89,11 +89,11 @@ final readonly class CiCommand
         bool $fetch = true,
         #[Option(description: 'Push recorded quality notes back to the remote repository', shortcut: 'p')]
         bool $push = true,
-        #[Option(description: 'Post or update a sticky quality report comment on pull/merge requests')]
+        #[Option(description: 'Post or update a sticky quality report comment on pull/merge requests (cannot be used with --mode=record)')]
         bool $comment = false,
-        #[Option(description: 'Write the Markdown quality report to a file')]
+        #[Option(description: 'Write the Markdown quality report to a file (cannot be used with --mode=record)')]
         ?string $markdownOut = null,
-        #[Option(description: 'Write a GitLab Code Quality (CodeClimate JSON) report to a file')]
+        #[Option(description: 'Write a GitLab Code Quality (CodeClimate JSON) report to a file (cannot be used with --mode=record)')]
         ?string $gitlabCodequality = null,
         #[Option(description: 'Fail (exit code 1) if overall project coverage percentage is below this threshold')]
         ?float $failUnder = null,
