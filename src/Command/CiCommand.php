@@ -118,9 +118,7 @@ final readonly class CiCommand
         $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
-            if (!$shouldCompare && $gitlabCodequality !== null) {
-                throw new InvalidArgumentException('--gitlab-codequality cannot be used with --mode=record.');
-            }
+            $this->assertNoCompareOnlyReportingFlagsInRecordMode($shouldCompare, $gitlabCodequality, $markdownOut, $comment);
             $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
             $effectiveCloverRoot = $projectConfig->resolveCloverRoot($cloverRoot);
@@ -365,6 +363,27 @@ final readonly class CiCommand
                 remoteAuth: $remoteAuth,
             );
             $output->writeln(sprintf('<info>Pushed refs/notes/%s to %s.</info>', ltrim($ref, '/'), $remote));
+        }
+    }
+
+    private function assertNoCompareOnlyReportingFlagsInRecordMode(
+        bool $shouldCompare,
+        ?string $gitlabCodequality,
+        ?string $markdownOut,
+        bool $comment,
+    ): void {
+        if ($shouldCompare) {
+            return;
+        }
+
+        $disallowed = array_values(array_filter([
+            $gitlabCodequality !== null ? '--gitlab-codequality' : null,
+            $markdownOut !== null ? '--markdown-out' : null,
+            $comment ? '--comment' : null,
+        ]));
+
+        if ($disallowed !== []) {
+            throw new InvalidArgumentException(sprintf('%s cannot be used with --mode=record.', implode(', ', $disallowed)));
         }
     }
 
