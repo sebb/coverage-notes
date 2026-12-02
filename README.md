@@ -236,7 +236,7 @@ Compared against `a1b2c3d`
 
 | Class / File | Coverage | CRAP | Complexity (max) | Types |
 | :--- | :--- | :--- | :--- | :--- |
-| `App\Service\OrderService` | 85.00% 🟢 **+5.00%** (85/100) | 12.00 🟢 **-6.00** | 🟢 cog 10 (**-4**) · cyc 10 (**-2**) | 92.50% 🟢 **+4.50%** (148/160) |
+| `App\Service\OrderService` | 85.00% 🟢 **+5.00%** (85/100) | 12.00 🟢 **-6.00** | 🟢 cog 10 (**-4**, tot 24, **-8**) · cyc 10 (**-2**, tot 30, **-4**) | 92.50% 🟢 **+4.50%** (148/160) |
 
 </details>
 ```

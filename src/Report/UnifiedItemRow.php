@@ -31,39 +31,44 @@ final readonly class UnifiedItemRow
             || $this->coverageDiff?->baseline?->maxCrap !== null;
     }
 
+    public function isRemoved(): bool
+    {
+        return $this->coverageDiff?->type === ItemChangeType::Removed
+            || $this->complexityDiff?->type === ItemChangeType::Removed
+            || $this->typesDiff?->type === ItemChangeType::Removed;
+    }
+
     public function isRemovedEverywhere(): bool
     {
         if ($this->currentCoverage !== null || $this->currentComplexity !== null || $this->currentTypes !== null) {
             return false;
         }
 
-        return $this->coverageDiff?->type === ItemChangeType::Removed
-            || $this->complexityDiff?->type === ItemChangeType::Removed
-            || $this->typesDiff?->type === ItemChangeType::Removed;
+        return $this->isRemoved();
     }
 
     public function isComplexityWorse(): bool
     {
-        return $this->complexityDirection() > 0;
+        if ($this->complexityDiff?->type !== ItemChangeType::Modified) {
+            return false;
+        }
+
+        return $this->complexityDiff->cognitiveMaxDelta > 0
+            || $this->complexityDiff->cyclomaticMaxDelta > 0
+            || $this->complexityDiff->cognitiveTotalDelta > 0
+            || $this->complexityDiff->cyclomaticTotalDelta > 0;
     }
 
     public function isComplexityBetter(): bool
     {
-        return $this->complexityDirection() < 0;
-    }
-
-    private function complexityDirection(): int
-    {
-        if ($this->complexityDiff?->type !== ItemChangeType::Modified) {
-            return 0;
+        if ($this->complexityDiff?->type !== ItemChangeType::Modified || $this->isComplexityWorse()) {
+            return false;
         }
 
-        return [
-            $this->complexityDiff->cognitiveMaxDelta,
-            $this->complexityDiff->cyclomaticMaxDelta,
-            $this->complexityDiff->cognitiveTotalDelta,
-            $this->complexityDiff->cyclomaticTotalDelta,
-        ] <=> [0, 0, 0, 0];
+        return $this->complexityDiff->cognitiveMaxDelta < 0
+            || $this->complexityDiff->cyclomaticMaxDelta < 0
+            || $this->complexityDiff->cognitiveTotalDelta < 0
+            || $this->complexityDiff->cyclomaticTotalDelta < 0;
     }
 
     public function regressionCount(): int
@@ -163,6 +168,10 @@ final readonly class UnifiedItemRow
         }
 
         if ($this->isRemovedEverywhere()) {
+            return [6, 0, 0.0, 0.0, 0, 0.0, $this->name];
+        }
+
+        if ($this->isRemoved()) {
             return [5, 0, 0.0, 0.0, 0, 0.0, $this->name];
         }
 

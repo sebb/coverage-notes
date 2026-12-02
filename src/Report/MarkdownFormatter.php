@@ -239,10 +239,10 @@ final readonly class MarkdownFormatter
         }
 
         if (($diff->statementsDelta !== 0 || $diff->coveredDelta !== 0) && $diff->baseline !== null) {
-            return sprintf('%.2f%% ⚪ (%d/%d → %d/%d)', $curr->percentage, $diff->baseline->covered, $diff->baseline->statements, $curr->covered, $curr->statements);
+            return sprintf('%.2f%% (%d/%d → %d/%d)', $curr->percentage, $diff->baseline->covered, $diff->baseline->statements, $curr->covered, $curr->statements);
         }
 
-        return sprintf('%.2f%% ⚪ (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
+        return sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
     }
 
     private function formatAddedUnifiedCoverageCell(
@@ -345,7 +345,7 @@ final readonly class MarkdownFormatter
             && $diff->cognitiveTotalDelta === 0
             && $diff->cyclomaticTotalDelta === 0
         ) {
-            return sprintf('%s ⚪', $this->formatComplexitySnapshot($curr));
+            return $this->formatComplexitySnapshot($curr);
         }
 
         $badge = $this->formatTrendBadge($row->isComplexityWorse() ? 1 : -1, lowerIsBetter: true);
@@ -358,7 +358,11 @@ final readonly class MarkdownFormatter
     private function formatComplexityMetricPart(string $label, int $max, int $total, int $maxDelta, int $totalDelta): string
     {
         if ($maxDelta !== 0) {
-            return sprintf('%s %d (**%s**)', $label, $max, $this->formatSignedInt($maxDelta));
+            $totalPart = $totalDelta !== 0
+                ? sprintf('tot %d, **%s**', $total, $this->formatSignedInt($totalDelta))
+                : sprintf('tot %d', $total);
+
+            return sprintf('%s %d (**%s**, %s)', $label, $max, $this->formatSignedInt($maxDelta), $totalPart);
         }
 
         if ($totalDelta !== 0) {
@@ -396,7 +400,7 @@ final readonly class MarkdownFormatter
         }
 
         return sprintf(
-            '%.2f%% ⚪ (%d/%d → %d/%d)',
+            '%.2f%% (%d/%d → %d/%d)',
             $curr->percentage,
             $diff->baseline->typed ?? 0,
             $diff->baseline->total ?? 0,
