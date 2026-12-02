@@ -24,6 +24,23 @@ final readonly class QualityGates
 
     public function validate(bool $hasClover, bool $hasSource): void
     {
+        $this->validateOptionRanges();
+
+        if (!$hasClover && !$hasSource) {
+            return;
+        }
+
+        if (!$hasClover && $this->hasCoverageGate()) {
+            throw new InvalidArgumentException('Coverage options (--fail-under, --max-drop, --max-crap, --new-file-coverage-threshold) require --clover.');
+        }
+
+        if (!$hasSource && $this->hasSourceGate()) {
+            throw new InvalidArgumentException('Complexity and type coverage quality gates (--max-cognitive-complexity, --max-complexity-increase, --min-type-coverage, --max-type-coverage-drop, --max-mixed-types, --max-mixed-types-increase) require --source.');
+        }
+    }
+
+    private function validateOptionRanges(): void
+    {
         if ($this->newFileCoverageThreshold !== null && ($this->newFileCoverageThreshold < 0.0 || $this->newFileCoverageThreshold > 100.0)) {
             throw new InvalidArgumentException('The --new-file-coverage-threshold option must be between 0 and 100.');
         }
@@ -35,18 +52,24 @@ final readonly class QualityGates
         if ($this->maxMixedTypesIncrease !== null && $this->maxMixedTypesIncrease < 0) {
             throw new InvalidArgumentException('The --max-mixed-types-increase option must be greater than or equal to 0.');
         }
+    }
 
-        if (!$hasClover && !$hasSource) {
-            return;
-        }
+    private function hasCoverageGate(): bool
+    {
+        return $this->failUnder !== null
+            || $this->maxDrop !== null
+            || $this->maxCrap !== null
+            || $this->newFileCoverageThreshold !== null;
+    }
 
-        if (!$hasClover && ($this->failUnder !== null || $this->maxDrop !== null || $this->maxCrap !== null || $this->newFileCoverageThreshold !== null)) {
-            throw new InvalidArgumentException('Coverage options (--fail-under, --max-drop, --max-crap, --new-file-coverage-threshold) require --clover.');
-        }
-
-        if (!$hasSource && ($this->maxCognitiveComplexity !== null || $this->maxComplexityIncrease !== null || $this->minTypeCoverage !== null || $this->maxTypeCoverageDrop !== null || $this->maxMixedTypes !== null || $this->maxMixedTypesIncrease !== null)) {
-            throw new InvalidArgumentException('Complexity and type coverage quality gates (--max-cognitive-complexity, --max-complexity-increase, --min-type-coverage, --max-type-coverage-drop, --max-mixed-types, --max-mixed-types-increase) require --source.');
-        }
+    private function hasSourceGate(): bool
+    {
+        return $this->maxCognitiveComplexity !== null
+            || $this->maxComplexityIncrease !== null
+            || $this->minTypeCoverage !== null
+            || $this->maxTypeCoverageDrop !== null
+            || $this->maxMixedTypes !== null
+            || $this->maxMixedTypesIncrease !== null;
     }
 
     public function evaluate(QualityDiff $diff): ?string

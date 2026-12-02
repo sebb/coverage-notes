@@ -361,6 +361,12 @@ final class GitLabCodeQualityFormatterTest extends TestCase
                     new TypeBucket(8, 10, mixed: null),
                     new TypeBucket(9, 10, mixed: 2), // null baseline -> ignored
                 ),
+                'App\AddedMixed' => new TypeCoverageItemDiff(
+                    'App\AddedMixed',
+                    ItemChangeType::Added,
+                    null,
+                    new TypeBucket(10, 10, mixed: 3), // added item -> ignored
+                ),
             ],
         );
 

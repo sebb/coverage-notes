@@ -1026,6 +1026,24 @@ MD;
         self::assertLessThan($posNarrowed, $posRegressed);
         self::assertStringContainsString('100.00% 🔴 **mixed +3** (10/10, 0→3 mixed)', $md);
         self::assertStringContainsString('100.00% 🟢 **mixed -2** (10/10, 3→1 mixed)', $md);
+
+        // 3. Simultaneous percentage change + mixedDelta + Added/Removed items with mixed > 0
+        $baseCombo = $this->createMixedTypeSummary(10, 12, 2, [
+            'App\Combo' => new TypeBucket(4, 6, mixed: 1),
+            'App\RemovedMixed' => new TypeBucket(6, 6, mixed: 1),
+        ]);
+        $currCombo = $this->createMixedTypeSummary(11, 12, 4, [
+            'App\Combo' => new TypeBucket(5, 6, mixed: 2),
+            'App\AddedMixed' => new TypeBucket(6, 6, mixed: 2),
+        ]);
+        $comboDiff = new QualityDiff(
+            types: (new TypeCoverageDiffer())->diff($currCombo, $baseCombo, 'abc1234'),
+        );
+        $comboMd = $this->createMarkdownFormatter()->format($comboDiff);
+        self::assertStringContainsString('| 🧩 Type Coverage | 83.33% (2 mixed) | 91.67% (11/12, 4 mixed) | 🟢 **+8.34%** · mixed **+2** |', $comboMd);
+        self::assertStringContainsString('83.33% 🟢 **+16.66%** · mixed **+1** (5/6, 2 mixed)', $comboMd);
+        self::assertStringContainsString('| 🆕 `App\AddedMixed` | 100.00% (6/6, 2 mixed) |', $comboMd);
+        self::assertStringContainsString('~~100.00% (6/6, 1 mixed)~~', $comboMd);
     }
 
     /**

@@ -386,16 +386,7 @@ final readonly class MarkdownFormatter
         }
 
         if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
-            if ($diff->baseline === null) {
-                return '—';
-            }
-
-            $base = $diff->baseline;
-            $mixed = $this->formatInlineMixed($base->mixed);
-
-            return $row->isRemovedEverywhere()
-                ? sprintf('~~%.2f%% (%d/%d%s)~~', $base->percentage, $base->typed, $base->total, $mixed)
-                : sprintf('~~%.2f%%~~ %s (~~%d/%d%s~~)', $base->percentage, ReportIcon::Removed->value, $base->typed, $base->total, $mixed);
+            return $this->formatRemovedUnifiedTypesCell($row, $diff);
         }
 
         $curr = $diff->current;
@@ -407,6 +398,25 @@ final readonly class MarkdownFormatter
                 : sprintf('%.2f%% %s (%d/%d%s)', $curr->percentage, ReportIcon::Added->value, $curr->typed, $curr->total, $mixed);
         }
 
+        return $this->formatModifiedUnifiedTypesCell($diff, $curr, $mixed);
+    }
+
+    private function formatRemovedUnifiedTypesCell(UnifiedItemRow $row, TypeCoverageItemDiff $diff): string
+    {
+        if ($diff->baseline === null) {
+            return '—';
+        }
+
+        $base = $diff->baseline;
+        $mixed = $this->formatInlineMixed($base->mixed);
+
+        return $row->isRemovedEverywhere()
+            ? sprintf('~~%.2f%% (%d/%d%s)~~', $base->percentage, $base->typed, $base->total, $mixed)
+            : sprintf('~~%.2f%%~~ %s (~~%d/%d%s~~)', $base->percentage, ReportIcon::Removed->value, $base->typed, $base->total, $mixed);
+    }
+
+    private function formatModifiedUnifiedTypesCell(TypeCoverageItemDiff $diff, TypeBucket $curr, string $mixed): string
+    {
         if ($diff->percentageDelta !== 0.0) {
             $mixedDeltaBadge = $diff->mixedDelta !== null && $diff->mixedDelta !== 0
                 ? sprintf(' · mixed **%s**', $this->formatSignedInt($diff->mixedDelta))

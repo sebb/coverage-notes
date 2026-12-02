@@ -255,5 +255,15 @@ final class QualityDifferTest extends TestCase
 
         self::assertNull($legacyDiff->projectMixedDelta);
         self::assertSame([], $legacyDiff->changedItems);
+
+        // TypeBucket::equals() compares mixed and TypeCoverageMetrics::fromBuckets() preserves null when all buckets are null
+        $bucketA = new TypeBucket(5, 5, mixed: 1);
+        $bucketB = new TypeBucket(5, 5, mixed: 2);
+        self::assertTrue($bucketA->equals(new TypeBucket(5, 5, mixed: 1)));
+        self::assertFalse($bucketA->equals($bucketB));
+
+        $nullBucket = new TypeBucket(1, 1);
+        $nullMetrics = TypeCoverageMetrics::fromBuckets($nullBucket, $nullBucket, $nullBucket, $nullBucket);
+        self::assertNull($nullMetrics->mixed);
     }
 }

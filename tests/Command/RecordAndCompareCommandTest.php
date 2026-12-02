@@ -1039,14 +1039,16 @@ PHP);
         self::assertStringContainsString('Mixed type declarations increased by 2 (from 1 to 3), which exceeds the maximum allowed increase of 0.', $compareTester->getDisplay());
 
         // Fails validation when negative
-        self::assertSame(Command::FAILURE, $compareTester->execute([
-            '--source' => ['src'],
-            '--base' => 'origin/main',
-            '--workspace' => $this->git->repoDir,
-            '--max-mixed-types' => '-1',
-            '--no-fetch' => true,
-        ]));
-        self::assertStringContainsString('must be greater than or equal to 0', $compareTester->getDisplay());
+        foreach (['--max-mixed-types', '--max-mixed-types-increase'] as $flag) {
+            self::assertSame(Command::FAILURE, $compareTester->execute([
+                '--source' => ['src'],
+                '--base' => 'origin/main',
+                '--workspace' => $this->git->repoDir,
+                $flag => '-1',
+                '--no-fetch' => true,
+            ]));
+            self::assertStringContainsString('must be greater than or equal to 0', $compareTester->getDisplay());
+        }
 
         // Fails validation without --source
         $clover = $this->git->repoDir . '/clover.xml';
