@@ -89,11 +89,11 @@ final readonly class CiCommand
         bool $fetch = true,
         #[Option(description: 'Push recorded quality notes back to the remote repository', shortcut: 'p')]
         bool $push = true,
-        #[Option(description: 'Post or update a sticky quality report comment on pull/merge requests')]
+        #[Option(description: 'Post or update a sticky quality report comment on pull/merge requests (cannot be used with --mode=record)')]
         bool $comment = false,
-        #[Option(description: 'Write the Markdown quality report to a file')]
+        #[Option(description: 'Write the Markdown quality report to a file (cannot be used with --mode=record)')]
         ?string $markdownOut = null,
-        #[Option(description: 'Write a GitLab Code Quality (CodeClimate JSON) report to a file')]
+        #[Option(description: 'Write a GitLab Code Quality (CodeClimate JSON) report to a file (cannot be used with --mode=record)')]
         ?string $gitlabCodequality = null,
         #[Option(description: 'Fail (exit code 1) if overall project coverage percentage is below this threshold')]
         ?float $failUnder = null,
@@ -118,9 +118,7 @@ final readonly class CiCommand
         $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
-            if (!$shouldCompare && $gitlabCodequality !== null) {
-                throw new InvalidArgumentException('--gitlab-codequality cannot be used with --mode=record.');
-            }
+            $this->assertNoCompareOnlyReportingFlagsInRecordMode($shouldCompare, $gitlabCodequality, $markdownOut, $comment);
             $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
             $effectiveCloverRoot = $projectConfig->resolveCloverRoot($cloverRoot);
@@ -365,6 +363,27 @@ final readonly class CiCommand
                 remoteAuth: $remoteAuth,
             );
             $output->writeln(sprintf('<info>Pushed refs/notes/%s to %s.</info>', ltrim($ref, '/'), $remote));
+        }
+    }
+
+    private function assertNoCompareOnlyReportingFlagsInRecordMode(
+        bool $shouldCompare,
+        ?string $gitlabCodequality,
+        ?string $markdownOut,
+        bool $comment,
+    ): void {
+        if ($shouldCompare) {
+            return;
+        }
+
+        $disallowed = array_values(array_filter([
+            $gitlabCodequality !== null ? '--gitlab-codequality' : null,
+            $markdownOut !== null ? '--markdown-out' : null,
+            $comment ? '--comment' : null,
+        ]));
+
+        if ($disallowed !== []) {
+            throw new InvalidArgumentException(sprintf('%s cannot be used with --mode=record.', implode(', ', $disallowed)));
         }
     }
 

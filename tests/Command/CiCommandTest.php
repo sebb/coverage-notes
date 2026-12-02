@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Sebb\QualityNotes\Tests\Command;
 
 use ArrayObject;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sebb\QualityNotes\ApplicationFactory;
@@ -208,8 +209,29 @@ final class CiCommandTest extends TestCase
         self::assertSame(3, $decoded[0]['location']['lines']['begin']);
     }
 
-    public function testCiRejectsGitLabCodeQualityInRecordMode(): void
+    /**
+     * @return iterable<string, array{bool, bool, bool, string}>
+     */
+    public static function recordModeReportingFlagCases(): iterable
     {
+        yield 'gitlab-codequality' => [true, false, false, '--gitlab-codequality cannot be used with --mode=record.'];
+        yield 'markdown-out' => [false, true, false, '--markdown-out cannot be used with --mode=record.'];
+        yield 'comment' => [false, false, true, '--comment cannot be used with --mode=record.'];
+        yield 'all reporting flags' => [
+            true,
+            true,
+            true,
+            '--gitlab-codequality, --markdown-out, --comment cannot be used with --mode=record.',
+        ];
+    }
+
+    #[DataProvider('recordModeReportingFlagCases')]
+    public function testCiRejectsCompareOnlyReportingFlagsInRecordMode(
+        bool $withGitlabCodequality,
+        bool $withMarkdownOut,
+        bool $withComment,
+        string $expectedError,
+    ): void {
         file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
         $this->git->runGit(['add', 'Sample.php']);
         $this->git->runGit(['commit', '-m', 'Add Sample']);
@@ -218,20 +240,33 @@ final class CiCommandTest extends TestCase
         file_put_contents($clover, $this->buildCloverXml(10, 10));
 
         $reportPath = $this->git->rootDir . '/record-mode-report.json';
-        $storage = TestContainerFactory::createStorage($this->git->repoDir);
-        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
-        $exitCode = $ciTester->execute([
+        $markdownPath = $this->git->rootDir . '/record-mode-report.md';
+        $input = [
             '--clover' => $clover,
             '--workspace' => $this->git->repoDir,
             '--mode' => 'record',
             '--no-fetch' => true,
             '--no-push' => true,
-            '--gitlab-codequality' => $reportPath,
-        ], ['capture_stderr_separately' => true]);
+        ];
+        if ($withGitlabCodequality) {
+            $input['--gitlab-codequality'] = $reportPath;
+        }
+        if ($withMarkdownOut) {
+            $input['--markdown-out'] = $markdownPath;
+        }
+        if ($withComment) {
+            $input['--comment'] = true;
+        }
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
+        $exitCode = $ciTester->execute($input, ['capture_stderr_separately' => true]);
 
         self::assertSame(Command::FAILURE, $exitCode);
-        self::assertStringContainsString('--gitlab-codequality cannot be used with --mode=record.', $ciTester->getErrorOutput());
+        self::assertStringContainsString($expectedError, $ciTester->getErrorOutput());
         self::assertFileDoesNotExist($reportPath);
+        self::assertFileDoesNotExist($markdownPath);
+        self::assertNull($storage->readNote('HEAD'));
     }
 
     public function testCiWarnsWhenGitLabCodeQualitySkipsNonRelativePaths(): void

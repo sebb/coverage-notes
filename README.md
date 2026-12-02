@@ -127,7 +127,7 @@ In the default `auto` mode, the action:
 | `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |
 | `remote` | `''` | Git remote name (defaults to config or `origin`) |
 | `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
-| `pr-comment` | `false` | Post or update a sticky quality report comment on pull requests (`true` or `false`) |
+| `pr-comment` | `false` | Post or update a sticky quality report comment on pull requests (`true` or `false`; `compare`/`auto` mode only, cannot be combined with `mode: record`) |
 | `github-token` | `${{ github.token }}` | GitHub token used to post or update pull request comments |
 
 ## Configuration File (`quality-notes.json`)
@@ -309,9 +309,9 @@ Options:
 - `--remote=REMOTE` — Git remote name (default: `origin`)
 - `--fetch` / `--no-fetch` — Fetch base branch and quality notes before comparing/recording (default: `--fetch`)
 - `-p, --push` / `--no-push` — Push recorded quality notes back to the remote (default: `--push`)
-- `--comment` — Post or update a sticky quality report comment on pull/merge requests
-- `--markdown-out=PATH` — Write the generated Markdown report to a file
-- `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file
+- `--comment` — Post or update a sticky quality report comment on pull/merge requests (cannot be combined with `--mode=record`)
+- `--markdown-out=PATH` — Write the generated Markdown report to a file (cannot be combined with `--mode=record`)
+- `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file (cannot be combined with `--mode=record`)
 - Quality gates: `--fail-under`, `--max-drop`, `--max-cognitive-complexity`, `--max-complexity-increase`, `--min-type-coverage`, `--max-type-coverage-drop`, `--max-crap`, and `--new-file-coverage-threshold`
 
 Provider environment variables:
@@ -401,7 +401,7 @@ If your runners mirror container images in a private registry, override the `ima
 | `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |
 | `remote` | `''` | Git remote name (defaults to config or `origin`) |
 | `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
-| `mr_comment` | `false` | Post or update a sticky quality report comment on Merge Requests (`true` or `false`) |
+| `mr_comment` | `false` | Post or update a sticky quality report comment on Merge Requests (`true` or `false`; `compare`/`auto` mode only, cannot be combined with `mode: record`) |
 | `gitlab_codequality` | `gl-code-quality-report.json` | Output path for the GitLab Code Quality JSON report (skipped on CLI when `mode` is `record`, writing an empty `[]` placeholder for the artifact) |
 | `markdown_out` | `''` | Optional output path for the Markdown quality report (skipped on CLI when `mode` is `record`) |
 | `rules` | MR events + `$CI_DEFAULT_BRANCH` | Job `rules:` array controlling when the job runs |
