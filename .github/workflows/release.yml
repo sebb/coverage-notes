@@ -45,22 +45,13 @@ jobs:
               gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --clobber
               gh release edit "$GITHUB_REF_NAME" --draft=false
             else
-              # Published releases are immutable: assets can only be attached before publishing.
+              # Published releases are immutable: reuse the published PHAR so the Docker image matches byte-for-byte.
               EXISTING_ASSETS="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
               if printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar' \
                 && printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar.sha256'; then
-                LOCAL_SHA256="$(cut -d' ' -f1 build/quality-notes.phar.sha256)"
-                PUBLISHED_DIGEST="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[] | select(.name == "quality-notes.phar") | .digest // empty')"
-                if [ -n "$PUBLISHED_DIGEST" ]; then
-                  PUBLISHED_SHA256="${PUBLISHED_DIGEST#sha256:}"
-                else
-                  PUBLISHED_SHA256="$(gh release download "$GITHUB_REF_NAME" -p quality-notes.phar.sha256 -O - | cut -d' ' -f1)"
-                fi
-                if [ "$PUBLISHED_SHA256" != "$LOCAL_SHA256" ]; then
-                  echo "::error::Published release $GITHUB_REF_NAME has quality-notes.phar SHA-256 $PUBLISHED_SHA256, which differs from the freshly built $LOCAL_SHA256. Refusing to publish a mismatched Docker image."
-                  exit 1
-                fi
-                echo "Release $GITHUB_REF_NAME is already published with matching assets; nothing to upload."
+                gh release download "$GITHUB_REF_NAME" -p quality-notes.phar -p quality-notes.phar.sha256 -D build --clobber
+                (cd build && sha256sum -c quality-notes.phar.sha256)
+                echo "Release $GITHUB_REF_NAME is already published; reusing published PHAR for Docker build."
               else
                 echo "::error::Release $GITHUB_REF_NAME is published without the expected assets, and immutable releases cannot accept uploads. Delete the release and tag, then cut a new version."
                 exit 1
