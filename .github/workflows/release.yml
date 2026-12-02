@@ -5,12 +5,11 @@ on:
     tags:
       - 'v*'
 
-permissions:
-  contents: write
-
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -46,11 +45,13 @@ jobs:
               gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --clobber
               gh release edit "$GITHUB_REF_NAME" --draft=false
             else
-              # Published releases are immutable: assets can only be attached before publishing.
+              # Published releases are immutable: reuse the published PHAR so the Docker image matches byte-for-byte.
               EXISTING_ASSETS="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
               if printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar' \
                 && printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar.sha256'; then
-                echo "Release $GITHUB_REF_NAME is already published with assets; nothing to do."
+                gh release download "$GITHUB_REF_NAME" -p quality-notes.phar -p quality-notes.phar.sha256 -D build --clobber
+                (cd build && sha256sum -c quality-notes.phar.sha256)
+                echo "Release $GITHUB_REF_NAME is already published; reusing published PHAR for Docker build."
               else
                 echo "::error::Release $GITHUB_REF_NAME is published without the expected assets, and immutable releases cannot accept uploads. Delete the release and tag, then cut a new version."
                 exit 1
@@ -62,3 +63,85 @@ jobs:
               --title "$GITHUB_REF_NAME" \
               --generate-notes
           fi
+
+      - name: Upload PHAR for Docker build
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-notes-phar
+          path: build/quality-notes.phar
+          retention-days: 1
+
+  docker:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Download compiled PHAR
+        uses: actions/download-artifact@v4
+        with:
+          name: quality-notes-phar
+          path: build
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine floating Docker tags
+        id: tag-flags
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          IS_LATEST=false
+          IS_LATEST_MINOR=false
+
+          if printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            NEWEST_STABLE="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+            if [ "$NEWEST_STABLE" = "$TAG" ]; then
+              IS_LATEST=true
+            fi
+
+            MINOR_PREFIX="$(printf '%s\n' "$TAG" | sed -E 's/^(v[0-9]+\.[0-9]+)\.[0-9]+$/\1/')"
+            NEWEST_MINOR="$(git tag -l "${MINOR_PREFIX}.*" --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+            if [ "$NEWEST_MINOR" = "$TAG" ]; then
+              IS_LATEST_MINOR=true
+            fi
+          fi
+
+          echo "is_latest=$IS_LATEST" >> "$GITHUB_OUTPUT"
+          echo "is_latest_minor=$IS_LATEST_MINOR" >> "$GITHUB_OUTPUT"
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=${{ steps.tag-flags.outputs.is_latest }}
+          tags: |
+            type=semver,pattern=v{{version}}
+            type=semver,pattern=v{{major}}.{{minor}},enable=${{ steps.tag-flags.outputs.is_latest_minor }}
+
+      - name: Build and push multi-arch Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

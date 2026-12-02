@@ -62,3 +62,44 @@ jobs:
           build/quality-notes.phar --version
           build/quality-notes.phar list
           build/quality-notes.phar history --no-fetch --limit=5
+
+      - name: Build and smoke-test Docker image
+        run: |
+          docker build -t quality-notes:ci .
+          docker run --rm quality-notes:ci --version
+          docker run --rm quality-notes:ci list
+          docker run --rm -v "$PWD":/workspace -w /workspace quality-notes:ci history --no-fetch --limit=5
+          docker run --rm --entrypoint "" -v "$PWD":/workspace -w /workspace quality-notes:ci \
+            sh -c 'quality-notes compare --clover=coverage.xml --source=src --base=HEAD --no-fetch --gitlab-codequality=/tmp/gl-code-quality.json && test -s /tmp/gl-code-quality.json'
+          python3 - << 'PY'
+          import re, subprocess
+          with open("templates/quality-notes.yml") as f:
+              text = f.read()
+          m = re.search(r"script:\n\s+- \|\n((?:\s{6,}.*\n)+)\s+artifacts:", text)
+          assert m
+          script = re.sub(r"^ {6}", "", m.group(1), flags=re.M)
+
+          stub_setup = (
+              "mkdir -p /tmp/stub /tmp/ws/app && touch /tmp/ws/app/Foo.php && "
+              "printf '#!/bin/sh\\nfor a in \"$@\"; do printf \"%%s\\n\" \"$a\"; done\\n' > /tmp/stub/quality-notes && "
+              "chmod +x /tmp/stub/quality-notes && cd /tmp/ws"
+          )
+
+          compare_res = subprocess.run(
+              ["docker", "run", "--rm", "--entrypoint", "", "-i", "quality-notes:ci", "sh", "-c",
+               stub_setup + ' && PATH="/tmp/stub:$PATH" QN_MODE=compare QN_SOURCE="src, lib/my dir\napp/*" QN_PUSH=false QN_MR_COMMENT=true QN_GITLAB_CODEQUALITY=gl.json sh -s'],
+              input=script, text=True, capture_output=True, check=True,
+          )
+          assert compare_res.stdout.strip().splitlines() == [
+              "ci", "--mode=compare", "--provider=gitlab", "--source=src", "--source=lib/my dir", "--source=app/*", "--no-push", "--comment", "--gitlab-codequality=gl.json"
+          ], compare_res.stdout
+
+          record_res = subprocess.run(
+              ["docker", "run", "--rm", "--entrypoint", "", "-i", "quality-notes:ci", "sh", "-c",
+               stub_setup + ' && PATH="/tmp/stub:$PATH" QN_MODE=record QN_PUSH=true QN_MARKDOWN_OUT=report.md QN_GITLAB_CODEQUALITY=reports/gl.json sh -s && cat reports/gl.json'],
+              input=script, text=True, capture_output=True, check=True,
+          )
+          assert record_res.stdout.strip().splitlines() == [
+              "ci", "--mode=record", "--provider=gitlab", "--push", "[]"
+          ], record_res.stdout
+          PY
