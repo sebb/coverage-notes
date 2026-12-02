@@ -100,6 +100,13 @@ final readonly class QualityGates
         return $this->newFileCoverageThreshold ?? 0.0;
     }
 
+    public function isMissingMixedBaseline(QualityDiff $diff): bool
+    {
+        return $this->maxMixedTypesIncrease !== null
+            && $diff->types?->baseline !== null
+            && $diff->types->projectMixedDelta === null;
+    }
+
     private function evaluateCoverageGates(CoverageDiff $diff): ?string
     {
         $project = $diff->current->project;

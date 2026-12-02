@@ -39,14 +39,6 @@ final readonly class TypeBucket
         );
     }
 
-    public function equals(self $other): bool
-    {
-        return $this->typed === $other->typed
-            && $this->total === $other->total
-            && $this->percentage === $other->percentage
-            && $this->mixed === $other->mixed;
-    }
-
     public function hasComparableChangesFrom(self $baseline): bool
     {
         if (

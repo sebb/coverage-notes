@@ -166,6 +166,10 @@ final readonly class CompareCommand
             }
         }
 
+        if ($gates->isMissingMixedBaseline($qualityDiff)) {
+            $errorOutput->writeln('<comment>Warning: Skipping --max-mixed-types-increase because the baseline quality note predates mixed-type tracking.</comment>');
+        }
+
         $gateFailure = $gates->evaluate($qualityDiff);
 
         if ($gateFailure !== null) {

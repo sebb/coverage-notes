@@ -16,7 +16,7 @@ Because Git stores notes outside `refs/heads/*` and `refs/tags/*`, normal `git c
 ### Metric Definitions
 
 - **Cognitive & Cyclomatic Complexity**: Scored per named method and function (including anonymous-class methods and nested named functions without double-counting inside enclosing bodies). Closures and arrow functions contribute to their enclosing method's complexity (with `+1` cognitive nesting per SonarSource rules) and are not counted as separate methods. Cognitive complexity follows SonarSource rules (`match` is scored like `switch`, direct recursion only, and braced `else { if }` increases nesting whereas `elseif` / unbraced `else if` does not).
-- **Explicit Type Coverage**: Measures explicit native PHP type declarations across parameters, return types (excluding `__construct`, `__destruct`, and `__clone`), properties (including promoted properties), and class constants — including closure and arrow-function parameters and return types. Files or projects with `0` declarations report `100.00%` (consistent with `0`-statement coverage).
+- **Explicit Type Coverage**: Measures explicit native PHP type declarations across parameters, return types (excluding `__construct`, `__destruct`, and `__clone`), properties (including promoted properties), and class constants — including closure and arrow-function parameters and return types. Files or projects with `0` declarations report `100.00%` (consistent with `0`-statement coverage). Explicit `mixed` declarations remain counted inside `typed` so `--min-type-coverage` and `--max-type-coverage-drop` stay backward-compatible and do not react to `mixed` changes; instead, `mixed` counts are tracked separately, enforced via `--max-mixed-types` / `--max-mixed-types-increase`, and surfaced as `quality-notes/mixed-type-increase` findings in GitLab Code Quality reports.
 - **CRAP Index**: Extracted from PHPUnit Clover XML `<line type="method" crap="...">` attributes when present (`crap_hotspots` counts methods strictly above `30`).
 
 ## Requirements
@@ -217,7 +217,7 @@ Options:
 - `--min-type-coverage=PERCENT` — Exit with code `1` if overall type coverage is below this percentage
 - `--max-type-coverage-drop=PERCENT` — Exit with code `1` if type coverage drops by more than this percentage vs baseline
 - `--max-mixed-types=MAX` — Exit with code `1` if explicit `mixed` type declarations exceed this threshold
-- `--max-mixed-types-increase=DELTA` — Exit with code `1` if explicit `mixed` type declarations increase by more than this amount vs baseline
+- `--max-mixed-types-increase=DELTA` — Exit with code `1` if explicit `mixed` type declarations increase by more than this amount vs baseline (skipped with a warning when comparing against baseline notes recorded before `mixed` tracking was introduced)
 - `--max-crap=MAX` — Exit with code `1` if max CRAP index exceeds this threshold
 - `--new-file-coverage-threshold=PERCENT` — Highlight newly added files with coverage below this percentage (default: `0`, flags `0%` files)
 - `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file
@@ -411,6 +411,8 @@ If your runners mirror container images in a private registry, override the `ima
 | `max_complexity_increase` | `''` | Maximum allowed increase in max cognitive complexity vs baseline |
 | `min_type_coverage` | `''` | Minimum required overall type coverage percentage |
 | `max_type_coverage_drop` | `''` | Maximum allowed type coverage drop vs baseline |
+| `max_mixed_types` | `''` | Maximum allowed explicit `mixed` type declarations |
+| `max_mixed_types_increase` | `''` | Maximum allowed increase in explicit `mixed` type declarations vs baseline |
 | `max_crap` | `''` | Maximum allowed CRAP index for any method |
 | `new_file_coverage_threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage |
 | `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |

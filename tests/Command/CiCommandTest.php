@@ -1164,5 +1164,36 @@ SH;
 
         self::assertSame(Command::FAILURE, $exitCode);
         self::assertStringContainsString('Mixed type declarations increased by 2 (from 1 to 3)', $ciTester->getDisplay());
+
+        // Legacy baseline note without "mixed" skips --max-mixed-types-increase with a GitHub warning
+        $legacyNote = json_encode([
+            'version' => 1,
+            'types' => [
+                'project' => [
+                    'typed' => 2,
+                    'total' => 2,
+                    'percentage' => 100.0,
+                    'params' => ['typed' => 1, 'total' => 1, 'percentage' => 100.0],
+                    'returns' => ['typed' => 1, 'total' => 1, 'percentage' => 100.0],
+                    'properties' => ['typed' => 0, 'total' => 0, 'percentage' => 100.0],
+                    'constants' => ['typed' => 0, 'total' => 0, 'percentage' => 100.0],
+                ],
+                'items' => [
+                    'App\\Service' => ['typed' => 2, 'total' => 2, 'percentage' => 100.0],
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        $this->git->runGit(['notes', '--ref=quality', 'add', '-f', '-m', $legacyNote, 'origin/main']);
+
+        $legacyExitCode = $ciTester->execute([
+            '--source' => ['src'],
+            '--workspace' => $this->git->repoDir,
+            '--max-mixed-types-increase' => '0',
+            '--no-fetch' => true,
+            '--no-push' => true,
+        ]);
+
+        self::assertSame(Command::SUCCESS, $legacyExitCode);
+        self::assertStringContainsString('::warning::Skipping --max-mixed-types-increase because the baseline quality note predates mixed-type tracking.', $ciTester->getDisplay());
     }
 }

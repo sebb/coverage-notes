@@ -257,6 +257,10 @@ final readonly class CiCommand
             }
         }
 
+        if ($gates->isMissingMixedBaseline($qualityDiff)) {
+            $this->writeWarning($errorOutput, $context->provider, 'Skipping --max-mixed-types-increase because the baseline quality note predates mixed-type tracking.');
+        }
+
         $gateFailure = $gates->evaluate($qualityDiff);
         if ($gateFailure !== null) {
             $errorOutput->writeln(sprintf('<error>%s</error>', $gateFailure));
