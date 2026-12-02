@@ -124,4 +124,50 @@ final class SnapshotAssemblerTest extends TestCase
         self::assertNotNull($combined->complexity);
         self::assertNotNull($combined->types);
     }
+
+    public function testStripsSeparateCloverRootWithoutAffectingWorkspaceForSource(): void
+    {
+        file_put_contents($this->tempDir . '/src/helpers.php', "<?php\nfunction helper(): int { return 1; }\n");
+
+        $cloverFile = $this->tempDir . '/foreign-coverage.xml';
+        file_put_contents(
+            $cloverFile,
+            <<<'XML'
+            <?xml version="1.0" encoding="UTF-8"?>
+            <coverage generated="1700000000">
+              <project timestamp="1700000000">
+                <file name="/app/src/helpers.php">
+                  <line num="2" type="method" name="helper" complexity="1" crap="1.0" count="1"/>
+                  <metrics statements="1" coveredstatements="1"/>
+                </file>
+                <metrics statements="1" coveredstatements="1"/>
+              </project>
+            </coverage>
+            XML,
+        );
+
+        $snapshot = $this->createAssembler()->collect($cloverFile, ['src'], $this->tempDir, '/app');
+
+        self::assertNotNull($snapshot->coverage);
+        self::assertArrayHasKey('src/helpers.php', $snapshot->coverage->items);
+        self::assertNotNull($snapshot->complexity);
+        self::assertArrayHasKey('src/helpers.php', $snapshot->complexity->items);
+        self::assertSame('src/helpers.php', $snapshot->metadata->itemLocations['src/helpers.php']->path ?? null);
+    }
+
+    public function testThrowsWhenCloverRootIsNotAbsolute(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must be an absolute path');
+
+        $this->createAssembler()->collect(null, ['src'], $this->tempDir, 'app');
+    }
+
+    public function testThrowsWhenCloverRootHasLeadingWhitespace(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must be an absolute path');
+
+        $this->createAssembler()->collect(null, ['src'], $this->tempDir, ' /app');
+    }
 }

@@ -56,6 +56,7 @@ final class ProjectConfigLoaderTest extends TestCase
         file_put_contents($this->tempDir . '/' . ProjectConfig::DEFAULT_FILENAME, json_encode([
             '$schema' => 'https://example.com/quality-notes.schema.json',
             'clover' => 'build/coverage.xml',
+            'cloverRoot' => '/app',
             'source' => ['src', 'lib'],
             'ref' => 'custom-notes',
             'remote' => 'upstream',
@@ -80,6 +81,8 @@ final class ProjectConfigLoaderTest extends TestCase
 
         self::assertSame($realBase . '/build/coverage.xml', $config->resolveClover(null));
         self::assertSame('/cli/clover.xml', $config->resolveClover('/cli/clover.xml'));
+        self::assertSame('/app', $config->resolveCloverRoot(null));
+        self::assertSame('/build', $config->resolveCloverRoot('/build'));
         self::assertSame('build/coverage.xml', $config->resolveBackfillClover(null));
         self::assertSame('cli.xml', $config->resolveBackfillClover('cli.xml'));
         self::assertSame([$realBase . '/src', $realBase . '/lib'], $config->resolveSource([]));
@@ -233,6 +236,8 @@ final class ProjectConfigLoaderTest extends TestCase
     public static function provideInvalidFieldPayloads(): iterable
     {
         yield 'empty clover string' => ['{"clover": ""}', 'Configuration key "clover"'];
+        yield 'empty cloverRoot string' => ['{"cloverRoot": ""}', 'Configuration key "cloverRoot"'];
+        yield 'relative cloverRoot' => ['{"cloverRoot": "app"}', 'must be an absolute path'];
         yield 'empty array root' => ['[]', 'must contain a JSON object at the root'];
         yield 'numeric key' => ['{"1": "src"}', 'Unknown key "1" in configuration'];
         yield 'empty array gates' => ['{"gates": []}', 'Configuration key "gates" in'];

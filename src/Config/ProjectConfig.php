@@ -7,6 +7,7 @@ namespace Sebb\QualityNotes\Config;
 use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Support\PathHelper;
 
 final readonly class ProjectConfig
 {
@@ -17,6 +18,7 @@ final readonly class ProjectConfig
      */
     public function __construct(
         public ?string $clover = null,
+        public ?string $cloverRoot = null,
         public ?array $source = null,
         public ?string $ref = null,
         public ?string $remote = null,
@@ -32,6 +34,11 @@ final readonly class ProjectConfig
     public function resolveClover(?string $cliClover): ?string
     {
         return $cliClover ?? $this->resolveRelativeToBase($this->clover);
+    }
+
+    public function resolveCloverRoot(?string $cliCloverRoot): ?string
+    {
+        return $cliCloverRoot ?? $this->cloverRoot;
     }
 
     public function resolveBackfillClover(?string $cliClover): string
@@ -123,7 +130,7 @@ final readonly class ProjectConfig
             return null;
         }
 
-        if ($this->baseDirectory === null || str_starts_with($path, '/') || preg_match('/^[a-zA-Z]:[\/\\\\]/', $path) === 1) {
+        if ($this->baseDirectory === null || PathHelper::isAbsolute($path)) {
             return $path;
         }
 

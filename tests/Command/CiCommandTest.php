@@ -376,6 +376,56 @@ final class CiCommandTest extends TestCase
         self::assertNull($storage->readNote('HEAD', 'quality'));
     }
 
+    public function testCiStripsForeignCloverRootForGitLabCodeQualityAndActionYmlExposesInput(): void
+    {
+        $actionYml = file_get_contents(dirname(__DIR__, 2) . '/action.yml');
+        self::assertIsString($actionYml);
+        self::assertMatchesRegularExpression('/^\s+clover-root:\n\s+description:.*\n\s+required: false\n\s+default: \'\'/m', $actionYml);
+        self::assertStringContainsString('if [ -n "$CLOVER_ROOT" ]; then', $actionYml);
+
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Add Sample']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $this->git->runGit(['checkout', '-b', 'feat/ci-clover-root']);
+        $foreignClover = $this->git->rootDir . '/ci-foreign-clover.xml';
+        file_put_contents($foreignClover, <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/app/Sample.php">
+              <class name="Sample" namespace="global">
+                <metrics statements="10" coveredstatements="0"/>
+              </class>
+              <line num="2" type="method" name="run" complexity="6" crap="42.0" count="0"/>
+              <metrics statements="10" coveredstatements="0"/>
+            </file>
+            <metrics statements="10" coveredstatements="0"/>
+          </project>
+        </coverage>
+        XML);
+
+        $reportPath = $this->git->rootDir . '/ci-foreign-gl.json';
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
+        $exitCode = $ciTester->execute([
+            '--clover' => $foreignClover,
+            '--workspace' => $this->git->repoDir,
+            '--clover-root' => '/app',
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+            '--gitlab-codequality' => $reportPath,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertSame('', $ciTester->getErrorOutput());
+        /** @var list<array{location: array{path: string}}> $decoded */
+        $decoded = json_decode((string) file_get_contents($reportPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertCount(1, $decoded);
+        self::assertSame('Sample.php', $decoded[0]['location']['path']);
+    }
+
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void
     {
         file_put_contents($this->git->repoDir . '/file.txt', "v1\n");

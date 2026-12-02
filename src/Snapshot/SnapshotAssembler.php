@@ -7,6 +7,7 @@ namespace Sebb\QualityNotes\Snapshot;
 use InvalidArgumentException;
 use Sebb\QualityNotes\Analysis\SourceAnalyzer;
 use Sebb\QualityNotes\Coverage\CloverParser;
+use Sebb\QualityNotes\Support\PathHelper;
 
 final readonly class SnapshotAssembler
 {
@@ -19,13 +20,17 @@ final readonly class SnapshotAssembler
     /**
      * @param list<string> $source
      */
-    public function collect(?string $clover, array $source, ?string $workspace = null): QualitySnapshot
+    public function collect(?string $clover, array $source, ?string $workspace = null, ?string $cloverRoot = null): QualitySnapshot
     {
         if ($clover === null && $source === []) {
             throw new InvalidArgumentException('No metric inputs provided. Specify at least one collector option (e.g. --clover=coverage.xml or --source=src).');
         }
 
-        $coverage = $clover !== null ? $this->parser->parseFile($clover, $workspace) : null;
+        if ($cloverRoot !== null && !PathHelper::isAbsolute($cloverRoot)) {
+            throw new InvalidArgumentException(sprintf('The --clover-root option "%s" must be an absolute path.', $cloverRoot));
+        }
+
+        $coverage = $clover !== null ? $this->parser->parseFile($clover, $cloverRoot ?? $workspace) : null;
         $analysis = $source !== [] ? $this->sourceAnalyzer->analyze($source, $workspace) : null;
         $metadata = ($analysis->metadata ?? new SourceMetadata())
             ->merge($coverage->metadata ?? new SourceMetadata());

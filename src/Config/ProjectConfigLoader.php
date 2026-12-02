@@ -9,6 +9,7 @@ use JsonException;
 use Sebb\QualityNotes\Diff\QualityGates;
 use Sebb\QualityNotes\Git\BaselineResolutionStrategy;
 use Sebb\QualityNotes\Git\GitNotesStorage;
+use Sebb\QualityNotes\Support\PathHelper;
 use stdClass;
 use Throwable;
 
@@ -18,6 +19,7 @@ final readonly class ProjectConfigLoader
     private const array ALLOWED_TOP_LEVEL_KEYS = [
         '$schema',
         'clover',
+        'cloverRoot',
         'source',
         'ref',
         'remote',
@@ -73,6 +75,7 @@ final readonly class ProjectConfigLoader
 
         return new ProjectConfig(
             clover: $this->parseNullableString($data['clover'] ?? null, 'clover', $configPath),
+            cloverRoot: $this->parseNullableAbsolutePath($data['cloverRoot'] ?? null, 'cloverRoot', $configPath),
             source: $this->parseSource($data['source'] ?? null, $configPath),
             ref: $this->parseNullableString($data['ref'] ?? null, 'ref', $configPath),
             remote: $this->parseNullableString($data['remote'] ?? null, 'remote', $configPath),
@@ -89,7 +92,7 @@ final readonly class ProjectConfigLoader
     {
         if ($explicitPath !== null) {
             $candidate = $explicitPath;
-            if (!$this->isAbsolutePath($candidate) && !is_file($candidate) && $workspaceRoot !== null) {
+            if (!PathHelper::isAbsolute($candidate) && !is_file($candidate) && $workspaceRoot !== null) {
                 $candidate = rtrim($workspaceRoot, '/\\') . '/' . $candidate;
             }
 
@@ -140,6 +143,16 @@ final readonly class ProjectConfigLoader
                 throw new InvalidArgumentException(sprintf('Unknown key "%s" in %s (%s).', (string) $key, $section, $configPath));
             }
         }
+    }
+
+    private function parseNullableAbsolutePath(mixed $value, string $key, string $configPath): ?string
+    {
+        $raw = $this->parseNullableString($value, $key, $configPath);
+        if ($raw !== null && !PathHelper::isAbsolute($raw)) {
+            throw new InvalidArgumentException(sprintf('Configuration key "%s" in "%s" must be an absolute path.', $key, $configPath));
+        }
+
+        return $raw;
     }
 
     private function parseNullableString(mixed $value, string $key, string $configPath): ?string
@@ -262,10 +275,5 @@ final readonly class ProjectConfigLoader
         }
 
         return $value;
-    }
-
-    private function isAbsolutePath(string $path): bool
-    {
-        return str_starts_with($path, '/') || preg_match('/^[a-zA-Z]:[\/\\\\]/', $path) === 1;
     }
 }
