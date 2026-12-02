@@ -301,11 +301,11 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('| Cognitive Complexity | max 10 · avg 2.50 | max 6 · avg 1.83 | 🟢 **max -4 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Cyclomatic Complexity | max 8 · avg 3.00 | max 6 · avg 2.33 | 🟢 **max -2 · avg -0.67** |', $markdown);
         self::assertStringContainsString('| Type Coverage | 90.00% | 100.00% (20/20) | 🟢 **+10.00%** |', $markdown);
-        self::assertStringContainsString("<details>\n<summary><strong>Test Coverage Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
-        self::assertStringContainsString("<details>\n<summary><strong>Complexity Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
-        self::assertStringContainsString('| `App\Service\OrderService` | 6 / 6 | 6 / 8 | 🟢 **cog max -4 · cyc max -2** |', $markdown);
-        self::assertStringContainsString("<details>\n<summary><strong>Type Coverage Changes</strong> (1)</summary>\n\n| Class / File |", $markdown);
-        self::assertStringContainsString("| `App\Service\OrderService` | 100.00% | 🟢 **+10.00%** | 20/20 |\n\n</details>", $markdown);
+        self::assertStringContainsString("<details>\n<summary><strong>Changed Classes / Files</strong> (1)</summary>\n\n| Class / File | Coverage | Complexity | Types |", $markdown);
+        self::assertStringContainsString('| `App\Service\OrderService` | 82.00% 🟢 **+12.00%** (41/50) | 🟢 cog 6 (**-4**) · cyc 6 (**-2**) | 100.00% 🟢 **+10.00%** (20/20) |', $markdown);
+        self::assertStringNotContainsString('Test Coverage Changes', $markdown);
+        self::assertStringNotContainsString('Complexity Changes', $markdown);
+        self::assertStringNotContainsString('Type Coverage Changes', $markdown);
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($qualityDiff, $consoleOutput);
@@ -331,6 +331,11 @@ final class FormatterTest extends TestCase
         );
         $coverageOnlyMd = (new MarkdownFormatter())->format($coverageOnlyDiff);
         self::assertStringContainsString('Max CRAP 42.50 (+22.50), 2 > 30', $coverageOnlyMd);
+
+        $flatCrapMd = (new MarkdownFormatter())->format(new QualityDiff(
+            coverage: (new CoverageDiffer())->diff($covBase, $covBase, 'abc1234'),
+        ));
+        self::assertStringContainsString('90/100 statements · Max CRAP 20.00', $flatCrapMd);
 
         $multiNoBaseDiff = new QualityDiff(
             coverage: (new CoverageDiffer())->diff($covCurr),
@@ -462,18 +467,18 @@ final class FormatterTest extends TestCase
         self::assertStringContainsString('| Cyclomatic Complexity | max 10 · avg 3.00 | max 12 · avg 2.91 | 🔴 **max +2 · avg -0.09** |', $markdown);
         self::assertStringContainsString('| Type Coverage | 90.00% | 80.00% (16/20) | 🔴 **-10.00%** |', $markdown);
 
-        self::assertStringContainsString('| `App\WorseMax` | 9 / 12 | 6 / 8 | 🔴 **cog max +5 · cyc max +3** |', $markdown);
-        self::assertStringContainsString('| `App\WorseTotalOnly` | 4 / 10 | 3 / 8 | 🔴 **cog total +4** |', $markdown);
-        self::assertStringContainsString('| `App\AddedComplexity` | 5 / 5 | 3 / 3 | 🆕 New |', $markdown);
-        self::assertStringContainsString('| `App\Better` | 5 / 6 | 3 / 4 | 🟢 **cog max -7 · cyc max -5** |', $markdown);
-        self::assertStringContainsString('| `App\ZeroDelta` | 2 / 2 | 2 / 2 | ⚪ Unchanged |', $markdown);
-        self::assertStringContainsString('| ~~`App\RemovedComplexity`~~ | ~~4 / 5~~ | ~~4 / 5~~ | 🗑️ Removed |', $markdown);
+        self::assertStringContainsString('| `App\WorseMax` | — | 🔴 cog 9 (**+5**) · cyc 6 (**+3**) | — |', $markdown);
+        self::assertStringContainsString('| `App\WorseTotalOnly` | — | 🔴 cog 4/10 (**total +4**) | — |', $markdown);
+        self::assertStringContainsString('| `App\AddedComplexity` | — | cog 5/5 · cyc 3/3 🆕 | — |', $markdown);
+        self::assertStringContainsString('| `App\Better` | — | 🟢 cog 5 (**-7**) · cyc 3 (**-5**) | — |', $markdown);
+        self::assertStringContainsString('| `App\ZeroDelta` | — | cog 2/2 · cyc 2/2 ⚪ | — |', $markdown);
+        self::assertStringContainsString('| ~~`App\RemovedComplexity`~~ | — | ~~cog 4/5 · cyc 4/5~~ 🗑️ | — |', $markdown);
 
-        self::assertStringContainsString('| `App\TypeWorse` | 70.00% | 🔴 **-20.00%** | 7/10 |', $markdown);
-        self::assertStringContainsString('| `App\TypeAdded` | 100.00% | 🆕 New | 4/4 |', $markdown);
-        self::assertStringContainsString('| `App\TypeBetter` | 80.00% | 🟢 **+30.00%** | 8/10 |', $markdown);
-        self::assertStringContainsString('| `App\TypeFlatPct` | 50.00% | ⚪ Unchanged | 1/2 → 2/4 |', $markdown);
-        self::assertStringContainsString('| ~~`App\TypeRemoved`~~ | ~~75.00%~~ | 🗑️ Removed | ~~3/4~~ |', $markdown);
+        self::assertStringContainsString('| `App\TypeWorse` | — | — | 70.00% 🔴 **-20.00%** (7/10) |', $markdown);
+        self::assertStringContainsString('| `App\TypeAdded` | — | — | 100.00% 🆕 (4/4) |', $markdown);
+        self::assertStringContainsString('| `App\TypeBetter` | — | — | 80.00% 🟢 **+30.00%** (8/10) |', $markdown);
+        self::assertStringContainsString('| `App\TypeFlatPct` | — | — | 50.00% ⚪ (1/2 → 2/4) |', $markdown);
+        self::assertStringContainsString('| ~~`App\TypeRemoved`~~ | — | — | ~~75.00%~~ 🗑️ (~~3/4~~) |', $markdown);
 
         $consoleOutput = new BufferedOutput();
         (new ConsoleFormatter())->render($diff, $consoleOutput);
@@ -732,5 +737,134 @@ final class FormatterTest extends TestCase
             'Compared against Test Coverage: `aaa1111` *(2 commits behind target)* · Complexity, Types: `bbb2222`',
             $markdown,
         );
+    }
+
+    public function testUnifiedTableJoinsPartialChangesDynamicColumnsAndSortsRegressionsFirst(): void
+    {
+        $covBase = new CoverageSummary(
+            project: new ItemMetrics(statements: 200, covered: 150, maxCrap: 35.0, crapHotspots: 1),
+            items: [
+                'App\MultiRegress' => new ItemMetrics(20, 18, maxCrap: 10.0, crapHotspots: 0),
+                'App\CovDrop' => new ItemMetrics(20, 18, maxCrap: 8.0, crapHotspots: 0),
+                'App\CogWorse' => new ItemMetrics(10, 8, maxCrap: 6.0, crapHotspots: 0),
+                'App\CrapWorse' => new ItemMetrics(20, 16, maxCrap: 12.0, crapHotspots: 0),
+                'App\CovFlatCount' => new ItemMetrics(10, 10, maxCrap: 5.0, crapHotspots: 0),
+                'App\GainAll' => new ItemMetrics(20, 10, maxCrap: 25.0, crapHotspots: 0),
+                'App\PartialRemoved' => new ItemMetrics(10, 10, maxCrap: 3.0, crapHotspots: 0),
+                'App\RemovedAll' => new ItemMetrics(10, 10, maxCrap: 4.0, crapHotspots: 0),
+            ],
+        );
+        $covCurr = new CoverageSummary(
+            project: new ItemMetrics(statements: 220, covered: 160, maxCrap: 40.0, crapHotspots: 1),
+            items: [
+                'App\MultiRegress' => new ItemMetrics(20, 14, maxCrap: 18.0, crapHotspots: 0),
+                'App\CovDrop' => new ItemMetrics(20, 16, maxCrap: 8.0, crapHotspots: 0),
+                'App\CogWorse' => new ItemMetrics(10, 8, maxCrap: 6.0, crapHotspots: 0),
+                'App\CrapWorse' => new ItemMetrics(20, 16, maxCrap: 22.0, crapHotspots: 0),
+                'App\CovFlatCount' => new ItemMetrics(20, 20, maxCrap: 5.0, crapHotspots: 0),
+                'App\GainAll' => new ItemMetrics(20, 16, maxCrap: 15.0, crapHotspots: 0),
+                'App\NewLowCov' => new ItemMetrics(10, 2, maxCrap: 12.0, crapHotspots: 0),
+                'App\NewHighCog' => new ItemMetrics(10, 10, maxCrap: 42.0, crapHotspots: 1),
+            ],
+        );
+
+        $compBase = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(5, 5, 10, 100, new ComplexityDistribution(20, 2.0, 6), new ComplexityDistribution(24, 2.4, 8, 0)),
+            items: [
+                'App\MultiRegress' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(4, 2.0, 3), new ComplexityDistribution(4, 2.0, 3, 0)),
+                'App\CovDrop' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(4, 2.0, 2), new ComplexityDistribution(4, 2.0, 2, 0)),
+                'App\CogWorse' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(4, 2.0, 2), new ComplexityDistribution(4, 2.0, 3, 0)),
+                'App\CogMaxBetterTotalHigher' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(6, 3.0, 5), new ComplexityDistribution(10, 5.0, 8, 0)),
+                'App\GainAll' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(6, 3.0, 4), new ComplexityDistribution(8, 4.0, 6, 0)),
+                'App\PartialRemoved' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
+                'App\RemovedAll' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
+            ],
+        );
+        $compCurr = new ComplexitySummary(
+            project: new ComplexityProjectMetrics(6, 6, 12, 120, new ComplexityDistribution(24, 2.0, 7), new ComplexityDistribution(28, 2.3, 9, 0)),
+            items: [
+                'App\MultiRegress' => new ComplexityItemMetrics(2, 25, new ComplexityDistribution(6, 3.0, 5), new ComplexityDistribution(8, 4.0, 7, 0)),
+                'App\CovDrop' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(4, 2.0, 2), new ComplexityDistribution(4, 2.0, 2, 0)),
+                'App\CogWorse' => new ComplexityItemMetrics(2, 25, new ComplexityDistribution(5, 2.5, 3), new ComplexityDistribution(8, 4.0, 6, 0)),
+                'App\CogMaxBetterTotalHigher' => new ComplexityItemMetrics(3, 30, new ComplexityDistribution(6, 2.0, 5), new ComplexityDistribution(12, 4.0, 5, 0)),
+                'App\GainAll' => new ComplexityItemMetrics(2, 18, new ComplexityDistribution(4, 2.0, 3), new ComplexityDistribution(5, 2.5, 4, 0)),
+                'App\NewHighCog' => new ComplexityItemMetrics(2, 20, new ComplexityDistribution(6, 3.0, 4), new ComplexityDistribution(12, 6.0, 9, 0)),
+                'App\PartialRemoved' => new ComplexityItemMetrics(1, 10, new ComplexityDistribution(2, 2.0, 2), new ComplexityDistribution(2, 2.0, 2, 0)),
+            ],
+        );
+
+        $typesBase = new TypeCoverageSummary(
+            project: new TypeCoverageMetrics(18, 20, new TypeBucket(8, 10), new TypeBucket(6, 6), new TypeBucket(4, 4), new TypeBucket(0, 0)),
+            items: [
+                'App\CovDrop' => new TypeBucket(4, 4),
+                'App\TypeDrop' => new TypeBucket(5, 5),
+                'App\GainAll' => new TypeBucket(4, 5),
+                'App\PartialRemoved' => new TypeBucket(2, 2),
+                'App\RemovedAll' => new TypeBucket(2, 2),
+            ],
+        );
+        $typesCurr = new TypeCoverageSummary(
+            project: new TypeCoverageMetrics(18, 20, new TypeBucket(8, 10), new TypeBucket(6, 6), new TypeBucket(4, 4), new TypeBucket(0, 0)),
+            items: [
+                'App\CovDrop' => new TypeBucket(4, 4),
+                'App\TypeDrop' => new TypeBucket(3, 5),
+                'App\GainAll' => new TypeBucket(5, 5),
+                'App\PartialRemoved' => new TypeBucket(2, 2),
+                'App\NewTypeOnly' => new TypeBucket(3, 3),
+            ],
+        );
+
+        $diff = new QualityDiff(
+            coverage: (new CoverageDiffer())->diff($covCurr, $covBase, 'abc1234'),
+            complexity: (new ComplexityDiffer())->diff($compCurr, $compBase, 'abc1234'),
+            types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
+        );
+
+        $markdown = (new MarkdownFormatter())->format($diff, newFileCoverageThreshold: 50.0);
+
+        $expectedOrder = [
+            '| `App\MultiRegress` | 70.00% 🔴 **-20.00%** (14/20) | 18.00 🔴 **+8.00** | 🔴 cog 7 (**+4**) · cyc 5 (**+2**) | — |',
+            '| `App\CovDrop` | 80.00% 🔴 **-10.00%** (16/20) | 8.00 | cog 2/4 · cyc 2/4 | 100.00% (4/4) |',
+            '| `App\TypeDrop` | — | — | — | 60.00% 🔴 **-40.00%** (3/5) |',
+            '| `App\CogWorse` | 80.00% (8/10) | 6.00 | 🔴 cog 6 (**+3**) · cyc 3 (**+1**) | — |',
+            '| `App\CrapWorse` | 80.00% ⚪ (16/20) | 22.00 🔴 **+10.00** | — | — |',
+            '| `App\NewLowCov` | 20.00% ⚠️ **New (low)** (2/10) | 12.00 🆕 | — | — |',
+            '| `App\NewHighCog` | 100.00% 🆕 (10/10) | 42.00 (1 > 30) 🆕 | cog 9/12 · cyc 4/6 🆕 | — |',
+            '| `App\NewTypeOnly` | — | — | — | 100.00% 🆕 (3/3) |',
+            '| `App\GainAll` | 80.00% 🟢 **+30.00%** (16/20) | 15.00 🟢 **-10.00** | 🟢 cog 4 (**-2**) · cyc 3 (**-1**) | 100.00% 🟢 **+20.00%** (5/5) |',
+            '| `App\CogMaxBetterTotalHigher` | — | — | 🟢 cog 5 (**-3**) | — |',
+            '| `App\CovFlatCount` | 100.00% ⚪ (10/10 → 20/20) | 5.00 | — | — |',
+            '| `App\PartialRemoved` | ~~100.00%~~ 🗑️ (~~10/10~~) | ~~3.00~~ 🗑️ | cog 2/2 · cyc 2/2 | 100.00% (2/2) |',
+            '| ~~`App\RemovedAll`~~ | ~~100.00%~~ 🗑️ (~~10/10~~) | ~~4.00~~ 🗑️ | ~~cog 2/2 · cyc 2/2~~ 🗑️ | ~~100.00%~~ 🗑️ (~~2/2~~) |',
+        ];
+
+        $previousPos = -1;
+        foreach ($expectedOrder as $row) {
+            $pos = strpos($markdown, $row);
+            self::assertNotFalse($pos, sprintf('Expected unified row not found: %s', $row));
+            self::assertGreaterThan($previousPos, $pos, sprintf('Row out of order: %s', $row));
+            $previousPos = $pos;
+        }
+
+        // Dynamic columns: source-only (--source without --clover) omits Coverage and CRAP
+        $sourceOnlyDiff = new QualityDiff(
+            complexity: (new ComplexityDiffer())->diff($compCurr, $compBase, 'abc1234'),
+            types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
+        );
+        $sourceOnlyMd = (new MarkdownFormatter())->format($sourceOnlyDiff);
+        self::assertStringContainsString('| Class / File | Complexity | Types |', $sourceOnlyMd);
+        self::assertStringNotContainsString('| Coverage |', $sourceOnlyMd);
+        self::assertStringNotContainsString('| CRAP |', $sourceOnlyMd);
+
+        // Dynamic columns: coverage without CRAP omits CRAP column
+        $noCrapCovBase = new CoverageSummary(new ItemMetrics(10, 8), ['App\A' => new ItemMetrics(10, 8)]);
+        $noCrapCovCurr = new CoverageSummary(new ItemMetrics(10, 9), ['App\A' => new ItemMetrics(10, 9)]);
+        $noCrapDiff = new QualityDiff(
+            coverage: (new CoverageDiffer())->diff($noCrapCovCurr, $noCrapCovBase, 'abc1234'),
+            types: (new TypeCoverageDiffer())->diff($typesCurr, $typesBase, 'abc1234'),
+        );
+        $noCrapMd = (new MarkdownFormatter())->format($noCrapDiff);
+        self::assertStringContainsString('| Class / File | Coverage | Types |', $noCrapMd);
+        self::assertStringNotContainsString('| CRAP |', $noCrapMd);
     }
 }

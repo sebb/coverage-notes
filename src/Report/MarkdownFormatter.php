@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Report;
 
+use Sebb\QualityNotes\Complexity\ComplexityItemMetrics;
 use Sebb\QualityNotes\Complexity\ComplexitySummary;
 use Sebb\QualityNotes\Diff\ComplexityDiff;
 use Sebb\QualityNotes\Diff\ComplexityItemDiff;
@@ -12,10 +13,14 @@ use Sebb\QualityNotes\Diff\ItemChangeType;
 use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\TypeCoverageDiff;
-use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
 
 final readonly class MarkdownFormatter
 {
+    public function __construct(
+        private UnifiedItemTableBuilder $unifiedTableBuilder = new UnifiedItemTableBuilder(),
+    ) {
+    }
+
     public function format(QualityDiff $diff, float $newFileCoverageThreshold = 0.0): string
     {
         if ($diff->coverage !== null && $diff->complexity === null && $diff->types === null) {
@@ -93,9 +98,7 @@ final readonly class MarkdownFormatter
         ];
 
         $lines = $this->appendSummaryRows($lines, $diff);
-        $lines = $this->appendCoverageChanges($lines, $diff->coverage, $newFileCoverageThreshold);
-        $lines = $this->appendComplexityChanges($lines, $diff->complexity);
-        $lines = $this->appendTypeChanges($lines, $diff->types);
+        $lines = $this->appendUnifiedChanges($lines, $diff, $newFileCoverageThreshold);
 
         return implode("\n", $lines) . "\n";
     }
@@ -132,17 +135,230 @@ final readonly class MarkdownFormatter
      *
      * @return list<string>
      */
-    private function appendCoverageChanges(array $lines, ?CoverageDiff $diff, float $newFileCoverageThreshold = 0.0): array
+    private function appendUnifiedChanges(array $lines, QualityDiff $diff, float $newFileCoverageThreshold = 0.0): array
     {
-        if ($diff === null || $diff->changedItems === []) {
+        $rows = $this->unifiedTableBuilder->build($diff, $newFileCoverageThreshold);
+        if ($rows === []) {
             return $lines;
         }
 
-        return $this->appendCollapsibleSection(
-            $lines,
-            'Test Coverage Changes',
-            count($diff->changedItems),
-            $this->appendCoverageItemTable([], $diff->changedItems, $newFileCoverageThreshold),
+        $includeCoverage = $diff->coverage !== null;
+        $includeCrap = $includeCoverage && array_any($rows, static fn (UnifiedItemRow $row): bool => $row->hasCrap());
+        $includeComplexity = $diff->complexity !== null;
+        $includeTypes = $diff->types !== null;
+
+        $headers = ['Class / File'];
+        if ($includeCoverage) {
+            $headers[] = 'Coverage';
+        }
+        if ($includeCrap) {
+            $headers[] = 'CRAP';
+        }
+        if ($includeComplexity) {
+            $headers[] = 'Complexity';
+        }
+        if ($includeTypes) {
+            $headers[] = 'Types';
+        }
+
+        $tableLines = [
+            '| ' . implode(' | ', $headers) . ' |',
+            '| ' . implode(' | ', array_fill(0, count($headers), ':---')) . ' |',
+        ];
+
+        foreach ($rows as $row) {
+            $tableLines[] = $this->formatUnifiedRow(
+                $row,
+                $includeCoverage,
+                $includeCrap,
+                $includeComplexity,
+                $includeTypes,
+                $newFileCoverageThreshold,
+            );
+        }
+
+        return $this->appendCollapsibleSection($lines, 'Changed Classes / Files', count($rows), $tableLines);
+    }
+
+    private function formatUnifiedRow(
+        UnifiedItemRow $row,
+        bool $includeCoverage,
+        bool $includeCrap,
+        bool $includeComplexity,
+        bool $includeTypes,
+        float $newFileCoverageThreshold,
+    ): string {
+        $escapedName = str_replace('|', '\|', $row->name);
+        $cells = [
+            $row->isRemovedEverywhere() ? sprintf('~~`%s`~~', $escapedName) : sprintf('`%s`', $escapedName),
+        ];
+
+        if ($includeCoverage) {
+            $cells[] = $this->formatUnifiedCoverageCell($row, $newFileCoverageThreshold);
+        }
+        if ($includeCrap) {
+            $cells[] = $this->formatUnifiedCrapCell($row);
+        }
+        if ($includeComplexity) {
+            $cells[] = $this->formatUnifiedComplexityCell($row);
+        }
+        if ($includeTypes) {
+            $cells[] = $this->formatUnifiedTypesCell($row);
+        }
+
+        return '| ' . implode(' | ', $cells) . ' |';
+    }
+
+    private function formatUnifiedCoverageCell(UnifiedItemRow $row, float $newFileCoverageThreshold): string
+    {
+        $diff = $row->coverageDiff;
+        if ($diff === null) {
+            return $row->currentCoverage !== null
+                ? sprintf('%.2f%% (%d/%d)', $row->currentCoverage->percentage, $row->currentCoverage->covered, $row->currentCoverage->statements)
+                : '—';
+        }
+
+        if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
+            return $diff->baseline !== null
+                ? sprintf('~~%.2f%%~~ 🗑️ (~~%d/%d~~)', $diff->baseline->percentage, $diff->baseline->covered, $diff->baseline->statements)
+                : '—';
+        }
+
+        $curr = $diff->current;
+
+        if ($diff->type === ItemChangeType::Added) {
+            $badge = $diff->isNewWithLowCoverage($newFileCoverageThreshold) ? '⚠️ **New (low)**' : '🆕';
+
+            return sprintf('%.2f%% %s (%d/%d)', $curr->percentage, $badge, $curr->covered, $curr->statements);
+        }
+
+        if ($diff->percentageDelta !== 0.0) {
+            return sprintf('%.2f%% %s (%d/%d)', $curr->percentage, $this->formatFloatDeltaBadge($diff->percentageDelta), $curr->covered, $curr->statements);
+        }
+
+        if (($diff->statementsDelta !== 0 || $diff->coveredDelta !== 0) && $diff->baseline !== null) {
+            return sprintf('%.2f%% ⚪ (%d/%d → %d/%d)', $curr->percentage, $diff->baseline->covered, $diff->baseline->statements, $curr->covered, $curr->statements);
+        }
+
+        return sprintf('%.2f%% ⚪ (%d/%d)', $curr->percentage, $curr->covered, $curr->statements);
+    }
+
+    private function formatUnifiedCrapCell(UnifiedItemRow $row): string
+    {
+        $diff = $row->coverageDiff;
+        if ($diff?->type === ItemChangeType::Removed && $diff->baseline?->maxCrap !== null) {
+            return sprintf('~~%.2f~~ 🗑️', $diff->baseline->maxCrap);
+        }
+
+        $maxCrap = $row->currentCoverage?->maxCrap;
+        if ($maxCrap === null) {
+            return '—';
+        }
+
+        if ($diff?->type === ItemChangeType::Added) {
+            $hotspots = ($row->currentCoverage->crapHotspots ?? 0) > 0
+                ? sprintf(' (%d > 30)', $row->currentCoverage->crapHotspots)
+                : '';
+
+            return sprintf('%.2f%s 🆕', $maxCrap, $hotspots);
+        }
+
+        if ($diff?->type === ItemChangeType::Modified && $diff->maxCrapDelta !== null && $diff->maxCrapDelta !== 0.0) {
+            return sprintf('%.2f %s', $maxCrap, $this->formatFloatDeltaBadge($diff->maxCrapDelta, suffix: '', lowerIsBetter: true));
+        }
+
+        return sprintf('%.2f', $maxCrap);
+    }
+
+    private function formatUnifiedComplexityCell(UnifiedItemRow $row): string
+    {
+        $diff = $row->complexityDiff;
+        if ($diff === null) {
+            return $row->currentComplexity !== null
+                ? $this->formatComplexitySnapshot($row->currentComplexity)
+                : '—';
+        }
+
+        if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
+            return $diff->baseline !== null
+                ? sprintf('~~%s~~ 🗑️', $this->formatComplexitySnapshot($diff->baseline))
+                : '—';
+        }
+
+        $curr = $diff->current;
+
+        if ($diff->type === ItemChangeType::Added) {
+            return sprintf('%s 🆕', $this->formatComplexitySnapshot($curr));
+        }
+
+        return $this->formatModifiedComplexityCell($row, $diff, $curr);
+    }
+
+    private function formatComplexitySnapshot(ComplexityItemMetrics $metrics): string
+    {
+        return sprintf(
+            'cog %d/%d · cyc %d/%d',
+            $metrics->cognitive->max,
+            $metrics->cognitive->total,
+            $metrics->cyclomatic->max,
+            $metrics->cyclomatic->total,
+        );
+    }
+
+    private function formatModifiedComplexityCell(UnifiedItemRow $row, ComplexityItemDiff $diff, ComplexityItemMetrics $curr): string
+    {
+        if ($diff->cognitiveMaxDelta === 0 && $diff->cyclomaticMaxDelta === 0 && $diff->cognitiveTotalDelta === 0) {
+            return sprintf('%s ⚪', $this->formatComplexitySnapshot($curr));
+        }
+
+        $badge = $this->formatTrendBadge($row->isComplexityWorse() ? 1 : -1, lowerIsBetter: true);
+        $parts = [];
+
+        if ($diff->cognitiveMaxDelta !== 0) {
+            $parts[] = sprintf('cog %d (**%s**)', $curr->cognitive->max, $this->formatSignedInt($diff->cognitiveMaxDelta));
+        } elseif ($diff->cognitiveTotalDelta !== 0) {
+            $parts[] = sprintf('cog %d/%d (**total %s**)', $curr->cognitive->max, $curr->cognitive->total, $this->formatSignedInt($diff->cognitiveTotalDelta));
+        }
+
+        if ($diff->cyclomaticMaxDelta !== 0) {
+            $parts[] = sprintf('cyc %d (**%s**)', $curr->cyclomatic->max, $this->formatSignedInt($diff->cyclomaticMaxDelta));
+        }
+
+        return sprintf('%s %s', $badge, implode(' · ', $parts));
+    }
+
+    private function formatUnifiedTypesCell(UnifiedItemRow $row): string
+    {
+        $diff = $row->typesDiff;
+        if ($diff === null) {
+            return $row->currentTypes !== null
+                ? sprintf('%.2f%% (%d/%d)', $row->currentTypes->percentage, $row->currentTypes->typed, $row->currentTypes->total)
+                : '—';
+        }
+
+        if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
+            return $diff->baseline !== null
+                ? sprintf('~~%.2f%%~~ 🗑️ (~~%d/%d~~)', $diff->baseline->percentage, $diff->baseline->typed, $diff->baseline->total)
+                : '—';
+        }
+
+        $curr = $diff->current;
+
+        if ($diff->type === ItemChangeType::Added) {
+            return sprintf('%.2f%% 🆕 (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
+        }
+
+        if ($diff->percentageDelta !== 0.0) {
+            return sprintf('%.2f%% %s (%d/%d)', $curr->percentage, $this->formatFloatDeltaBadge($diff->percentageDelta), $curr->typed, $curr->total);
+        }
+
+        return sprintf(
+            '%.2f%% ⚪ (%d/%d → %d/%d)',
+            $curr->percentage,
+            $diff->baseline->typed ?? 0,
+            $diff->baseline->total ?? 0,
+            $curr->typed,
+            $curr->total,
         );
     }
 
@@ -162,52 +378,6 @@ final readonly class MarkdownFormatter
         }
 
         return $lines;
-    }
-
-    /**
-     * @param list<string> $lines
-     *
-     * @return list<string>
-     */
-    private function appendComplexityChanges(array $lines, ?ComplexityDiff $diff): array
-    {
-        if ($diff === null || $diff->changedItems === []) {
-            return $lines;
-        }
-
-        $tableLines = [
-            '| Class / File | Cognitive (Max/Total) | Cyclomatic (Max/Total) | Change |',
-            '| :--- | ---: | ---: | :--- |',
-        ];
-
-        foreach ($this->sortComplexityItems($diff->changedItems) as $itemDiff) {
-            $tableLines[] = $this->formatComplexityItemRow($itemDiff);
-        }
-
-        return $this->appendCollapsibleSection($lines, 'Complexity Changes', count($diff->changedItems), $tableLines);
-    }
-
-    /**
-     * @param list<string> $lines
-     *
-     * @return list<string>
-     */
-    private function appendTypeChanges(array $lines, ?TypeCoverageDiff $diff): array
-    {
-        if ($diff === null || $diff->changedItems === []) {
-            return $lines;
-        }
-
-        $tableLines = [
-            '| Class / File | Type Coverage | Change | Declarations |',
-            '| :--- | ---: | :--- | ---: |',
-        ];
-
-        foreach ($this->sortTypeItems($diff->changedItems) as $itemDiff) {
-            $tableLines[] = $this->formatTypeItemRow($itemDiff);
-        }
-
-        return $this->appendCollapsibleSection($lines, 'Type Coverage Changes', count($diff->changedItems), $tableLines);
     }
 
     /**
@@ -474,159 +644,6 @@ final readonly class MarkdownFormatter
             $changeStr,
             $statementsStr,
         );
-    }
-
-    /**
-     * @param array<string, ComplexityItemDiff> $items
-     *
-     * @return list<ComplexityItemDiff>
-     */
-    private function sortComplexityItems(array $items): array
-    {
-        $sorted = array_values($items);
-
-        usort(
-            $sorted,
-            fn (ComplexityItemDiff $a, ComplexityItemDiff $b): int => $this->complexityItemSortKey($a) <=> $this->complexityItemSortKey($b),
-        );
-
-        return $sorted;
-    }
-
-    /**
-     * @return array{int, int, string}
-     */
-    private function complexityItemSortKey(ComplexityItemDiff $item): array
-    {
-        return match ($item->type) {
-            ItemChangeType::Added => [1, -$item->cognitiveMaxDelta, $item->name],
-            ItemChangeType::Removed => [4, 0, $item->name],
-            ItemChangeType::Modified => match (true) {
-                $item->cognitiveMaxDelta > 0 || $item->cognitiveTotalDelta > 0 || $item->cyclomaticMaxDelta > 0 => [0, -$item->cognitiveMaxDelta, $item->name],
-                $item->cognitiveMaxDelta < 0 || $item->cognitiveTotalDelta < 0 || $item->cyclomaticMaxDelta < 0 => [2, $item->cognitiveMaxDelta, $item->name],
-                default => [3, 0, $item->name],
-            },
-        };
-    }
-
-    private function formatComplexityItemRow(ComplexityItemDiff $itemDiff): string
-    {
-        $escapedName = str_replace('|', '\|', $itemDiff->name);
-
-        if ($itemDiff->type === ItemChangeType::Removed) {
-            $base = $itemDiff->baseline;
-            $cogStr = $base !== null ? sprintf('~~%d / %d~~', $base->cognitive->max, $base->cognitive->total) : '—';
-            $cycStr = $base !== null ? sprintf('~~%d / %d~~', $base->cyclomatic->max, $base->cyclomatic->total) : '—';
-
-            return sprintf('| ~~`%s`~~ | %s | %s | 🗑️ Removed |', $escapedName, $cogStr, $cycStr);
-        }
-
-        $curr = $itemDiff->current;
-        $cogStr = $curr !== null ? sprintf('%d / %d', $curr->cognitive->max, $curr->cognitive->total) : '—';
-        $cycStr = $curr !== null ? sprintf('%d / %d', $curr->cyclomatic->max, $curr->cyclomatic->total) : '—';
-        $changeStr = $itemDiff->type === ItemChangeType::Added
-            ? '🆕 New'
-            : $this->formatComplexityItemChange($itemDiff);
-
-        return sprintf('| `%s` | %s | %s | %s |', $escapedName, $cogStr, $cycStr, $changeStr);
-    }
-
-    private function formatComplexityItemChange(ComplexityItemDiff $itemDiff): string
-    {
-        $cogMaxDelta = $itemDiff->cognitiveMaxDelta;
-        $cycMaxDelta = $itemDiff->cyclomaticMaxDelta;
-        $cogTotalDelta = $itemDiff->cognitiveTotalDelta;
-
-        if ($cogMaxDelta === 0 && $cycMaxDelta === 0 && $cogTotalDelta === 0) {
-            return $this->formatTrendBadge(0) . ' Unchanged';
-        }
-
-        $isWorse = $cogMaxDelta > 0 || ($cogMaxDelta === 0 && ($cycMaxDelta > 0 || $cogTotalDelta > 0));
-        $badge = $this->formatTrendBadge($isWorse ? 1 : -1, lowerIsBetter: true);
-
-        $parts = [];
-        if ($cogMaxDelta !== 0) {
-            $parts[] = 'cog max ' . $this->formatSignedInt($cogMaxDelta);
-        } elseif ($cogTotalDelta !== 0) {
-            $parts[] = 'cog total ' . $this->formatSignedInt($cogTotalDelta);
-        }
-        if ($cycMaxDelta !== 0) {
-            $parts[] = 'cyc max ' . $this->formatSignedInt($cycMaxDelta);
-        }
-
-        return sprintf('%s **%s**', $badge, implode(' · ', $parts));
-    }
-
-    /**
-     * @param array<string, TypeCoverageItemDiff> $items
-     *
-     * @return list<TypeCoverageItemDiff>
-     */
-    private function sortTypeItems(array $items): array
-    {
-        $sorted = array_values($items);
-
-        usort(
-            $sorted,
-            fn (TypeCoverageItemDiff $a, TypeCoverageItemDiff $b): int => $this->typeItemSortKey($a) <=> $this->typeItemSortKey($b),
-        );
-
-        return $sorted;
-    }
-
-    /**
-     * @return array{int, float, string}
-     */
-    private function typeItemSortKey(TypeCoverageItemDiff $item): array
-    {
-        return match ($item->type) {
-            ItemChangeType::Added => [1, 0.0, $item->name],
-            ItemChangeType::Removed => [4, 0.0, $item->name],
-            ItemChangeType::Modified => match (true) {
-                $item->percentageDelta < 0.0 => [0, $item->percentageDelta, $item->name],
-                $item->percentageDelta > 0.0 => [2, -$item->percentageDelta, $item->name],
-                default => [3, 0.0, $item->name],
-            },
-        };
-    }
-
-    private function formatTypeItemRow(TypeCoverageItemDiff $itemDiff): string
-    {
-        $escapedName = str_replace('|', '\|', $itemDiff->name);
-
-        if ($itemDiff->type === ItemChangeType::Removed) {
-            $base = $itemDiff->baseline;
-            $pctStr = $base !== null ? sprintf('~~%.2f%%~~', $base->percentage) : '—';
-            $declStr = $base !== null ? sprintf('~~%d/%d~~', $base->typed, $base->total) : '—';
-
-            return sprintf('| ~~`%s`~~ | %s | 🗑️ Removed | %s |', $escapedName, $pctStr, $declStr);
-        }
-
-        $curr = $itemDiff->current;
-        $pctStr = $curr !== null ? sprintf('%.2f%%', $curr->percentage) : '—';
-        $changeStr = $itemDiff->type === ItemChangeType::Added
-            ? '🆕 New'
-            : $this->formatFloatDeltaBadge($itemDiff->percentageDelta);
-
-        if (
-            $itemDiff->type === ItemChangeType::Modified
-            && $itemDiff->percentageDelta === 0.0
-            && ($itemDiff->typedDelta !== 0 || $itemDiff->totalDelta !== 0)
-            && $itemDiff->baseline !== null
-            && $curr !== null
-        ) {
-            $declStr = sprintf(
-                '%d/%d → %d/%d',
-                $itemDiff->baseline->typed,
-                $itemDiff->baseline->total,
-                $curr->typed,
-                $curr->total,
-            );
-        } else {
-            $declStr = $curr !== null ? sprintf('%d/%d', $curr->typed, $curr->total) : '—';
-        }
-
-        return sprintf('| `%s` | %s | %s | %s |', $escapedName, $pctStr, $changeStr, $declStr);
     }
 
     private function formatBaselineHeaderLine(QualityDiff $diff): string

@@ -230,6 +230,15 @@ Compared against `a1b2c3d`
 | Cognitive Complexity | max 14 · avg 2.40 | max 10 · avg 1.95 | 🟢 **max -4 · avg -0.45** |
 | Cyclomatic Complexity | max 12 · avg 2.20 | max 10 · avg 2.00 | 🟢 **max -2 · avg -0.20** |
 | Type Coverage | 88.00% | 92.50% (148/160) | 🟢 **+4.50%** |
+
+<details>
+<summary><strong>Changed Classes / Files</strong> (1)</summary>
+
+| Class / File | Coverage | CRAP | Complexity | Types |
+| :--- | :--- | :--- | :--- | :--- |
+| `App\Service\OrderService` | 85.00% 🟢 **+5.00%** (85/100) | 12.00 🟢 **-6.00** | 🟢 cog 10 (**-4**) · cyc 10 (**-2**) | 92.50% 🟢 **+4.50%** (148/160) |
+
+</details>
 ```
 
 ### `history`
