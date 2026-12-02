@@ -442,9 +442,9 @@ final class RecordAndCompareCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $mdExit);
         $md = $compareTester->getDisplay();
         self::assertStringContainsString('### 📊 Quality Summary', $md);
-        self::assertStringContainsString('| Max CRAP | 12.00 | 42.00 (1 > 30) | 🔴 **+30.00** |', $md);
-        self::assertStringContainsString('| Cognitive Complexity |', $md);
-        self::assertStringContainsString('| Type Coverage | 100.00% | 0.00% (0/2) | 🔴 **-100.00%** |', $md);
+        self::assertStringContainsString('| 💩 Max CRAP | 12.00 | 42.00 (1 > 30) | 🔴 **+30.00** |', $md);
+        self::assertStringContainsString('| 🧠 Cognitive Complexity |', $md);
+        self::assertStringContainsString('| 🧩 Type Coverage | 100.00% | 0.00% (0/2) | 🔴 **-100.00%** |', $md);
 
         // Source-only compare works without --clover
         $sourceOnlyCompareExit = $compareTester->execute([

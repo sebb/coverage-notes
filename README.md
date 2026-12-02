@@ -225,11 +225,20 @@ Compared against `a1b2c3d`
 
 | Metric | Baseline | Current | Change |
 | :--- | ---: | ---: | :--- |
-| Test Coverage | 80.00% | 85.00% (85/100) | 🟢 **+5.00%** |
-| Max CRAP | 18.00 | 12.00 | 🟢 **-6.00** |
-| Cognitive Complexity | max 14 · avg 2.40 | max 10 · avg 1.95 | 🟢 **max -4 · avg -0.45** |
-| Cyclomatic Complexity | max 12 · avg 2.20 | max 10 · avg 2.00 | 🟢 **max -2 · avg -0.20** |
-| Type Coverage | 88.00% | 92.50% (148/160) | 🟢 **+4.50%** |
+| 🛡️ Test Coverage | 80.00% | 85.00% (85/100) | 🟢 **+5.00%** |
+| 💩 Max CRAP | 18.00 | 12.00 | 🟢 **-6.00** |
+| 🧠 Cognitive Complexity | max 14 · avg 2.40 | max 10 · avg 1.95 | 🟢 **max -4 · avg -0.45** |
+| 🕸️ Cyclomatic Complexity | max 12 · avg 2.20 | max 10 · avg 2.00 | 🟢 **max -2 · avg -0.20** |
+| 🧩 Type Coverage | 88.00% | 92.50% (148/160) | 🟢 **+4.50%** |
+
+<details>
+<summary><strong>Changed Classes / Files</strong> (1)</summary>
+
+| Class / File | 🛡️ Coverage | 💩 CRAP | 🧠 Complexity (max) | 🧩 Types |
+| :--- | :--- | :--- | :--- | :--- |
+| `App\Service\OrderService` | 85.00% 🟢 **+5.00%** (85/100) | 12.00 🟢 **-6.00** | 🟢 cog 10 (**-4**, tot 24, **-8**) · cyc 10 (**-2**, tot 30, **-4**) | 92.50% 🟢 **+4.50%** (148/160) |
+
+</details>
 ```
 
 ### `history`
