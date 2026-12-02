@@ -122,6 +122,8 @@ In the default `auto` mode, the action:
 | `max-complexity-increase` | `''` | Maximum allowed increase in max cognitive complexity vs baseline |
 | `min-type-coverage` | `''` | Minimum required overall type coverage percentage |
 | `max-type-coverage-drop` | `''` | Maximum allowed type coverage drop vs baseline |
+| `max-mixed-types` | `''` | Maximum allowed explicit `mixed` type declarations |
+| `max-mixed-types-increase` | `''` | Maximum allowed increase in explicit `mixed` type declarations vs baseline |
 | `max-crap` | `''` | Maximum allowed CRAP index for any method |
 | `new-file-coverage-threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage (default: `0`, flags `0%` files) |
 | `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |
@@ -158,6 +160,8 @@ Discovery & path resolution:
     "maxComplexityIncrease": 0,
     "minTypeCoverage": 95,
     "maxTypeCoverageDrop": 0,
+    "maxMixedTypes": 0,
+    "maxMixedTypesIncrease": 0,
     "newFileCoverageThreshold": 70
   }
 }
@@ -212,6 +216,8 @@ Options:
 - `--max-complexity-increase=DELTA` — Exit with code `1` if max cognitive complexity increases by more than this amount vs baseline
 - `--min-type-coverage=PERCENT` — Exit with code `1` if overall type coverage is below this percentage
 - `--max-type-coverage-drop=PERCENT` — Exit with code `1` if type coverage drops by more than this percentage vs baseline
+- `--max-mixed-types=MAX` — Exit with code `1` if explicit `mixed` type declarations exceed this threshold
+- `--max-mixed-types-increase=DELTA` — Exit with code `1` if explicit `mixed` type declarations increase by more than this amount vs baseline
 - `--max-crap=MAX` — Exit with code `1` if max CRAP index exceeds this threshold
 - `--new-file-coverage-threshold=PERCENT` — Highlight newly added files with coverage below this percentage (default: `0`, flags `0%` files)
 - `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file
@@ -321,7 +327,7 @@ Options:
 - `--comment` — Post or update a sticky quality report comment on pull/merge requests (cannot be combined with `--mode=record`)
 - `--markdown-out=PATH` — Write the generated Markdown report to a file (cannot be combined with `--mode=record`)
 - `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file (cannot be combined with `--mode=record`)
-- Quality gates: `--fail-under`, `--max-drop`, `--max-cognitive-complexity`, `--max-complexity-increase`, `--min-type-coverage`, `--max-type-coverage-drop`, `--max-crap`, and `--new-file-coverage-threshold`
+- Quality gates: `--fail-under`, `--max-drop`, `--max-cognitive-complexity`, `--max-complexity-increase`, `--min-type-coverage`, `--max-type-coverage-drop`, `--max-mixed-types`, `--max-mixed-types-increase`, `--max-crap`, and `--new-file-coverage-threshold`
 
 Provider environment variables:
 - **GitLab CI:** Uses `GITLAB_CI`, `CI_DEFAULT_BRANCH`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `CI_MERGE_REQUEST_IID`, `CI_COMMIT_BRANCH`, `CI_API_V4_URL`, `CI_PROJECT_ID`, `CI_PROJECT_URL` / `CI_SERVER_HOST` + `CI_PROJECT_PATH`, `CI_JOB_URL`, `CI_JOB_TOKEN` (note pushes in GitLab 17.2+), and optional `GITLAB_TOKEN` (`api` scope for sticky MR comments, or `write_repository` for pushing notes on older GitLab).

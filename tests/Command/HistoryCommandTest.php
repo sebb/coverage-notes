@@ -524,4 +524,28 @@ final class HistoryCommandTest extends TestCase
         ]));
         self::assertStringNotContainsString('80.00%', $tester->getDisplay());
     }
+
+    public function testDisplaysMixedTypeCountInHistoryWhenNonZero(): void
+    {
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $this->commitSnapshot('m1.txt', 'Commit with mixed', $storage, new QualitySnapshot(
+            types: new TypeCoverageSummary(new TypeCoverageMetrics(
+                typed: 10,
+                total: 10,
+                params: new TypeBucket(10, 10, mixed: 3),
+                returns: new TypeBucket(0, 0, mixed: 0),
+                properties: new TypeBucket(0, 0, mixed: 0),
+                constants: new TypeBucket(0, 0, mixed: 0),
+                mixed: 3,
+            )),
+        ));
+
+        $tester = TestContainerFactory::createCommandTester('history', $storage);
+        self::assertSame(Command::SUCCESS, $tester->execute([
+            '--limit' => '1',
+            '--no-fetch' => true,
+        ]));
+
+        self::assertStringContainsString('100.00% (3 mixed)', $tester->getDisplay());
+    }
 }

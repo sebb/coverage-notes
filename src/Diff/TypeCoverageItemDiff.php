@@ -11,6 +11,7 @@ final readonly class TypeCoverageItemDiff
     public float $percentageDelta;
     public int $typedDelta;
     public int $totalDelta;
+    public ?int $mixedDelta;
 
     public function __construct(
         public string $name,
@@ -29,5 +30,8 @@ final readonly class TypeCoverageItemDiff
 
         $this->typedDelta = ($current->typed ?? 0) - ($baseline->typed ?? 0);
         $this->totalDelta = ($current->total ?? 0) - ($baseline->total ?? 0);
+        $this->mixedDelta = ($baseline?->mixed !== null && $current?->mixed !== null)
+            ? $current->mixed - $baseline->mixed
+            : null;
     }
 }

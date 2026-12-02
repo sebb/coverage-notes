@@ -961,6 +961,106 @@ PHP);
         }
     }
 
+    public function testCompareEnforcesMaxMixedTypesAndMaxMixedTypesIncreaseGates(): void
+    {
+        mkdir($this->git->repoDir . '/src', 0777, true);
+        file_put_contents($this->git->repoDir . '/src/Sample.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Sample
+        {
+            public function run(mixed $a): int
+            {
+                return $a !== null ? 1 : 0;
+            }
+        }
+        PHP);
+        $this->git->runGit(['add', 'src/Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Base with 1 mixed']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $recordTester = TestContainerFactory::createCommandTester('record', $storage);
+        self::assertSame(Command::SUCCESS, $recordTester->execute([
+            '--source' => ['src'],
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        $this->git->runGit(['checkout', '-b', 'feature/add-mixed']);
+        file_put_contents($this->git->repoDir . '/src/Sample.php', <<<'PHP'
+        <?php
+
+        namespace App;
+
+        final class Sample
+        {
+            public function run(mixed $a, mixed $b): mixed
+            {
+                return $a ?? $b;
+            }
+        }
+        PHP);
+        $this->git->runGit(['add', 'src/Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Add more mixed types']);
+
+        $compareTester = TestContainerFactory::createCommandTester('compare', $storage);
+
+        // Passes when within thresholds
+        self::assertSame(Command::SUCCESS, $compareTester->execute([
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--max-mixed-types' => '3',
+            '--max-mixed-types-increase' => '2',
+            '--no-fetch' => true,
+        ]));
+
+        // Fails --max-mixed-types
+        self::assertSame(Command::FAILURE, $compareTester->execute([
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--max-mixed-types' => '2',
+            '--no-fetch' => true,
+        ]));
+        self::assertStringContainsString('Mixed type declarations (3) exceed the maximum allowed threshold of 2.', $compareTester->getDisplay());
+
+        // Fails --max-mixed-types-increase
+        self::assertSame(Command::FAILURE, $compareTester->execute([
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--max-mixed-types-increase' => '0',
+            '--no-fetch' => true,
+        ]));
+        self::assertStringContainsString('Mixed type declarations increased by 2 (from 1 to 3), which exceeds the maximum allowed increase of 0.', $compareTester->getDisplay());
+
+        // Fails validation when negative
+        self::assertSame(Command::FAILURE, $compareTester->execute([
+            '--source' => ['src'],
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--max-mixed-types' => '-1',
+            '--no-fetch' => true,
+        ]));
+        self::assertStringContainsString('must be greater than or equal to 0', $compareTester->getDisplay());
+
+        // Fails validation without --source
+        $clover = $this->git->repoDir . '/clover.xml';
+        file_put_contents($clover, $this->buildCloverXml(10, 10));
+        self::assertSame(Command::FAILURE, $compareTester->execute([
+            '--clover' => $clover,
+            '--base' => 'origin/main',
+            '--workspace' => $this->git->repoDir,
+            '--max-mixed-types-increase' => '0',
+            '--no-fetch' => true,
+        ]));
+        self::assertStringContainsString('require --source', $compareTester->getDisplay());
+    }
+
     private function buildCloverXmlWithCrap(int $statements, int $covered, float $crap): string
     {
         return <<<XML

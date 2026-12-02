@@ -228,10 +228,15 @@ final readonly class GitLabCodeQualityFormatter
         }
 
         $findings = [];
-        $checkName = 'quality-notes/type-coverage-regression';
 
         foreach ($diff->types->changedItems as $itemDiff) {
-            if ($itemDiff->type !== ItemChangeType::Modified || $itemDiff->percentageDelta >= 0.0) {
+            if ($itemDiff->type !== ItemChangeType::Modified) {
+                continue;
+            }
+
+            $hasPercentageDrop = $itemDiff->percentageDelta < 0.0;
+            $hasMixedIncrease = $itemDiff->mixedDelta !== null && $itemDiff->mixedDelta > 0;
+            if (!$hasPercentageDrop && !$hasMixedIncrease) {
                 continue;
             }
 
@@ -246,21 +251,44 @@ final readonly class GitLabCodeQualityFormatter
                 continue;
             }
 
-            $findings[] = $this->buildFinding(
-                description: sprintf(
-                    'Type coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
-                    $itemDiff->name,
-                    abs($itemDiff->percentageDelta),
-                    $itemDiff->baseline->percentage ?? 0.0,
-                    $itemDiff->current->percentage ?? 0.0,
-                ),
-                checkName: $checkName,
-                severity: abs($itemDiff->percentageDelta) >= 10.0 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
-                path: $path,
-                line: $location->line,
-                seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
-                seedCounts: $seedCounts,
-            );
+            if ($hasPercentageDrop) {
+                $checkName = 'quality-notes/type-coverage-regression';
+                $findings[] = $this->buildFinding(
+                    description: sprintf(
+                        'Type coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
+                        $itemDiff->name,
+                        abs($itemDiff->percentageDelta),
+                        $itemDiff->baseline->percentage ?? 0.0,
+                        $itemDiff->current->percentage ?? 0.0,
+                    ),
+                    checkName: $checkName,
+                    severity: abs($itemDiff->percentageDelta) >= 10.0 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
+                    path: $path,
+                    line: $location->line,
+                    seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
+                    seedCounts: $seedCounts,
+                );
+            }
+
+            if ($hasMixedIncrease) {
+                $mixedDelta = $itemDiff->mixedDelta ?? 0;
+                $checkName = 'quality-notes/mixed-type-increase';
+                $findings[] = $this->buildFinding(
+                    description: sprintf(
+                        'Mixed type declarations in %s increased by %d (from %d to %d).',
+                        $itemDiff->name,
+                        $mixedDelta,
+                        $itemDiff->baseline->mixed ?? 0,
+                        $itemDiff->current->mixed ?? 0,
+                    ),
+                    checkName: $checkName,
+                    severity: $mixedDelta >= 5 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
+                    path: $path,
+                    line: $location->line,
+                    seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
+                    seedCounts: $seedCounts,
+                );
+            }
         }
 
         return $findings;

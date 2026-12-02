@@ -285,8 +285,12 @@ final readonly class HistoryCommand
             ? $this->formatPercentDelta(round($types->project->percentage - $prevTypes->project->percentage, 2))
             : '<fg=gray>-</>';
 
+        $mixedSuffix = ($types->project->mixed ?? 0) > 0
+            ? sprintf(' <fg=gray>(%d mixed)</>', $types->project->mixed)
+            : '';
+
         return [
-            sprintf('<options=bold>%.2f%%</>', $types->project->percentage),
+            sprintf('<options=bold>%.2f%%</>%s', $types->project->percentage, $mixedSuffix),
             $deltaStr,
         ];
     }

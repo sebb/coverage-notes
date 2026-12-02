@@ -92,7 +92,7 @@ final readonly class SourceAnalyzer
             $projectTypes = $projectTypes->add($fileTypes);
 
             if ($fileTypes->total > 0) {
-                $fileBucket = new TypeBucket($fileTypes->typed, $fileTypes->total);
+                $fileBucket = new TypeBucket($fileTypes->typed, $fileTypes->total, mixed: $fileTypes->mixed);
                 $typeItems[$key] = isset($typeItems[$key])
                     ? $typeItems[$key]->add($fileBucket)
                     : $fileBucket;

@@ -11,6 +11,7 @@ final readonly class TypeCoverageDiff
     public ?float $projectPercentageDelta;
     public ?int $projectTypedDelta;
     public ?int $projectTotalDelta;
+    public ?int $projectMixedDelta;
 
     /**
      * @param array<string, TypeCoverageItemDiff> $changedItems
@@ -26,10 +27,14 @@ final readonly class TypeCoverageDiff
             $this->projectPercentageDelta = round($current->project->percentage - $baseline->project->percentage, 2);
             $this->projectTypedDelta = $current->project->typed - $baseline->project->typed;
             $this->projectTotalDelta = $current->project->total - $baseline->project->total;
+            $this->projectMixedDelta = ($baseline->project->mixed !== null && $current->project->mixed !== null)
+                ? $current->project->mixed - $baseline->project->mixed
+                : null;
         } else {
             $this->projectPercentageDelta = null;
             $this->projectTypedDelta = null;
             $this->projectTotalDelta = null;
+            $this->projectMixedDelta = null;
         }
     }
 }

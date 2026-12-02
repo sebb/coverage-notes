@@ -64,20 +64,83 @@ final class TypeCoverageCalculatorTest extends TestCase
 
         $metrics = (new TypeCoverageCalculator(new NodeFinder()))->calculateFile($ast);
 
-        // Params: ctorTypedParam (T), ctorUntypedParam (U), $a (T), $b (T), $c (U), $x in arrow (U), $x in missingReturn (U), $x in standalone (T), $y in standalone (U) -> 4/9
+        // Params: ctorTypedParam (T), ctorUntypedParam (U), $a (T), $b (T, mixed), $c (U), $x in arrow (U), $x in missingReturn (U), $x in standalone (T), $y in standalone (U) -> 4/9
         self::assertSame(4, $metrics->params->typed);
         self::assertSame(9, $metrics->params->total);
+        self::assertSame(1, $metrics->params->mixed);
         // Returns: doWork (T), arrow (U), missingReturn (U), standalone (T); __construct/__destruct/__clone excluded -> 2/4
         self::assertSame(2, $metrics->returns->typed);
         self::assertSame(4, $metrics->returns->total);
+        self::assertSame(0, $metrics->returns->mixed);
         // Properties: $typedProp (T), $untypedPropA (U), $untypedPropB (U), $promotedTyped (T), $promotedUntyped (U) -> 2/5
         self::assertSame(2, $metrics->properties->typed);
         self::assertSame(5, $metrics->properties->total);
+        self::assertSame(0, $metrics->properties->mixed);
         // Constants: TYPED_CONST (T), UNTYPED_CONST (U) -> 1/2
         self::assertSame(1, $metrics->constants->typed);
         self::assertSame(2, $metrics->constants->total);
+        self::assertSame(0, $metrics->constants->mixed);
         self::assertSame(9, $metrics->typed);
         self::assertSame(20, $metrics->total);
+        self::assertSame(1, $metrics->mixed);
+    }
+
+    public function testCountsMixedDeclarationsAcrossAllDeclarationForms(): void
+    {
+        $code = <<<'PHP'
+        <?php
+
+        class MixedHeavy
+        {
+            public const mixed CONST_A = 1, CONST_B = 2;
+            public const int CONST_INT = 3;
+
+            public mixed $propA = null, $propB = null;
+            public string $propStr = '';
+
+            public function __construct(
+                public MIXED $promotedMixed,
+                private int $promotedInt,
+                Mixed $ctorMixedParam,
+            ) {
+            }
+
+            public function handle(mixed $a, int $b): mixed
+            {
+                $closure = static fn (mixed $x): MIXED => $x;
+
+                return $closure($a ?? $b);
+            }
+        }
+        PHP;
+
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast = $parser->parse($code);
+        self::assertNotNull($ast);
+
+        $metrics = (new TypeCoverageCalculator(new NodeFinder()))->calculateFile($ast);
+
+        // Params: $ctorMixedParam (M), $a (M), $b (int), $x (M) -> 4/4 typed, 3 mixed
+        self::assertSame(4, $metrics->params->typed);
+        self::assertSame(4, $metrics->params->total);
+        self::assertSame(3, $metrics->params->mixed);
+        // Returns: handle(): mixed (M), closure(): MIXED (M) -> 2/2 typed, 2 mixed
+        self::assertSame(2, $metrics->returns->typed);
+        self::assertSame(2, $metrics->returns->total);
+        self::assertSame(2, $metrics->returns->mixed);
+        // Properties: $propA (M), $propB (M), $propStr (string), $promotedMixed (M), $promotedInt (int) -> 5/5 typed, 3 mixed
+        self::assertSame(5, $metrics->properties->typed);
+        self::assertSame(5, $metrics->properties->total);
+        self::assertSame(3, $metrics->properties->mixed);
+        // Constants: CONST_A (M), CONST_B (M), CONST_INT (int) -> 3/3 typed, 2 mixed
+        self::assertSame(3, $metrics->constants->typed);
+        self::assertSame(3, $metrics->constants->total);
+        self::assertSame(2, $metrics->constants->mixed);
+
+        self::assertSame(14, $metrics->typed);
+        self::assertSame(14, $metrics->total);
+        self::assertSame(10, $metrics->mixed);
+        self::assertSame(100.0, $metrics->percentage);
     }
 
     public function testCountsClosuresArrowFunctionsNullableIntersectionVoidAndNever(): void
@@ -121,6 +184,7 @@ final class TypeCoverageCalculatorTest extends TestCase
         self::assertSame(4, $metrics->returns->total);
         self::assertSame(9, $metrics->typed);
         self::assertSame(10, $metrics->total);
+        self::assertSame(0, $metrics->mixed);
         self::assertSame(90.0, $metrics->percentage);
     }
 }

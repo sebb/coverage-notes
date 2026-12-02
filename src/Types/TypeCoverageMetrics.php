@@ -16,13 +16,14 @@ final readonly class TypeCoverageMetrics
         public TypeBucket $properties,
         public TypeBucket $constants,
         ?float $percentage = null,
+        public ?int $mixed = null,
     ) {
         $this->percentage = $percentage ?? TypeBucket::calculatePercentage($typed, $total);
     }
 
     public static function empty(): self
     {
-        $zero = new TypeBucket(0, 0);
+        $zero = new TypeBucket(0, 0, mixed: 0);
 
         return new self(
             typed: 0,
@@ -31,6 +32,7 @@ final readonly class TypeCoverageMetrics
             returns: $zero,
             properties: $zero,
             constants: $zero,
+            mixed: 0,
         );
     }
 
@@ -40,6 +42,15 @@ final readonly class TypeCoverageMetrics
         TypeBucket $properties,
         TypeBucket $constants,
     ): self {
+        $hasMixed = $params->mixed !== null
+            || $returns->mixed !== null
+            || $properties->mixed !== null
+            || $constants->mixed !== null;
+
+        $mixed = $hasMixed
+            ? ($params->mixed ?? 0) + ($returns->mixed ?? 0) + ($properties->mixed ?? 0) + ($constants->mixed ?? 0)
+            : null;
+
         return new self(
             typed: $params->typed + $returns->typed + $properties->typed + $constants->typed,
             total: $params->total + $returns->total + $properties->total + $constants->total,
@@ -47,6 +58,7 @@ final readonly class TypeCoverageMetrics
             returns: $returns,
             properties: $properties,
             constants: $constants,
+            mixed: $mixed,
         );
     }
 

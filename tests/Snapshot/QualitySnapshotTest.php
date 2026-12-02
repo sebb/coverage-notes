@@ -291,4 +291,66 @@ final class QualitySnapshotTest extends TestCase
             self::assertSame([], $roundTripped->extra);
         }
     }
+
+    public function testMixedTypeCountsRoundTripAndRemainBackwardCompatibleWithLegacyNotes(): void
+    {
+        $serializer = QualitySerializer::createDefault();
+
+        $snapshotWithMixed = new QualitySnapshot(
+            types: new TypeCoverageSummary(
+                project: new TypeCoverageMetrics(
+                    typed: 10,
+                    total: 10,
+                    params: new TypeBucket(4, 4, mixed: 2),
+                    returns: new TypeBucket(3, 3, mixed: 0),
+                    properties: new TypeBucket(2, 2, mixed: 1),
+                    constants: new TypeBucket(1, 1, mixed: 0),
+                    mixed: 3,
+                ),
+                items: [
+                    'App\MixedFoo' => new TypeBucket(10, 10, mixed: 3),
+                    'App\CleanBar' => new TypeBucket(5, 5, mixed: 0),
+                ],
+            ),
+        );
+
+        $json = $serializer->serializeSnapshot($snapshotWithMixed);
+        self::assertStringContainsString('"mixed": 3', $json);
+        self::assertStringContainsString('"mixed": 0', $json);
+
+        $roundTripped = $serializer->deserializeSnapshot($json);
+        self::assertNotNull($roundTripped->types);
+        self::assertSame(3, $roundTripped->types->project->mixed);
+        self::assertSame(2, $roundTripped->types->project->params->mixed);
+        self::assertSame(0, $roundTripped->types->project->returns->mixed);
+        self::assertSame(3, $roundTripped->types->items['App\MixedFoo']->mixed);
+        self::assertSame(0, $roundTripped->types->items['App\CleanBar']->mixed);
+
+        $legacyJson = <<<'JSON'
+        {
+          "version": 1,
+          "types": {
+            "project": {
+              "typed": 8,
+              "total": 10,
+              "percentage": 80.0,
+              "params": {"typed": 4, "total": 5, "percentage": 80.0},
+              "returns": {"typed": 4, "total": 5, "percentage": 80.0},
+              "properties": {"typed": 0, "total": 0, "percentage": 100.0},
+              "constants": {"typed": 0, "total": 0, "percentage": 100.0}
+            },
+            "items": {
+              "App\\Legacy": {"typed": 8, "total": 10, "percentage": 80.0}
+            }
+          }
+        }
+        JSON;
+
+        $legacySnapshot = $serializer->deserializeSnapshot($legacyJson);
+        self::assertNotNull($legacySnapshot->types);
+        self::assertNull($legacySnapshot->types->project->mixed);
+        self::assertNull($legacySnapshot->types->project->params->mixed);
+        self::assertNull($legacySnapshot->types->items['App\Legacy']->mixed);
+        self::assertStringNotContainsString('"mixed"', $serializer->serializeSnapshot($legacySnapshot));
+    }
 }
