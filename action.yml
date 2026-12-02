@@ -80,7 +80,7 @@ inputs:
     required: false
     default: 'true'
   pr-comment:
-    description: 'Post or update a sticky quality report comment on pull requests ("true" or "false")'
+    description: 'Post or update a sticky quality report comment on pull requests ("true" or "false"; compare/auto mode only, cannot be combined with mode: record)'
     required: false
     default: 'false'
   github-token:

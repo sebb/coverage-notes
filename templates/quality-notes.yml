@@ -91,7 +91,7 @@ spec:
     mr_comment:
       type: boolean
       default: false
-      description: 'Post or update a sticky quality report comment on Merge Requests (requires GITLAB_TOKEN with api scope)'
+      description: 'Post or update a sticky quality report comment on Merge Requests (requires GITLAB_TOKEN with api scope; compare/auto mode only, cannot be combined with mode: record)'
     gitlab_codequality:
       type: string
       default: 'gl-code-quality-report.json'
