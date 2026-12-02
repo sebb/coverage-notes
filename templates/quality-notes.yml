@@ -95,11 +95,11 @@ spec:
     gitlab_codequality:
       type: string
       default: 'gl-code-quality-report.json'
-      description: 'Output path for the GitLab Code Quality JSON report (automatically skipped on CLI when mode is "record")'
+      description: 'Output path for the GitLab Code Quality JSON report (skipped on CLI when mode is "record", writing an empty [] placeholder for the artifact)'
     markdown_out:
       type: string
       default: ''
-      description: 'Optional output path for the Markdown quality report'
+      description: 'Optional output path for the Markdown quality report (skipped on CLI when mode is "record")'
     rules:
       type: array
       default:
@@ -194,7 +194,7 @@ $[[ inputs.job_name ]]:
         set -- "$@" --comment
       fi
 
-      if [ -n "${QN_MARKDOWN_OUT:-}" ]; then
+      if [ -n "${QN_MARKDOWN_OUT:-}" ] && [ "$QN_MODE" != "record" ]; then
         set -- "$@" --markdown-out="$QN_MARKDOWN_OUT"
       fi
 
@@ -232,6 +232,11 @@ $[[ inputs.job_name ]]:
 
       if [ -n "${QN_NEW_FILE_COVERAGE_THRESHOLD:-}" ]; then
         set -- "$@" --new-file-coverage-threshold="$QN_NEW_FILE_COVERAGE_THRESHOLD"
+      fi
+
+      if [ "$QN_MODE" = "record" ] && [ -n "${QN_GITLAB_CODEQUALITY:-}" ]; then
+        mkdir -p "$(dirname "$QN_GITLAB_CODEQUALITY")"
+        printf '[]\n' > "$QN_GITLAB_CODEQUALITY"
       fi
 
       quality-notes ci "$@"

@@ -585,7 +585,7 @@ SH;
             'QN_MARKDOWN_OUT' => 'quality-report.md',
         ]));
 
-        // 3. Record mode omits --gitlab-codequality even when input has its default value
+        // 3. Record mode omits --gitlab-codequality and --markdown-out and creates an empty Code Quality JSON placeholder
         self::assertSame([
             'ci',
             '--mode=record',
@@ -611,9 +611,12 @@ SH;
             'QN_REMOTE' => '',
             'QN_PUSH' => 'true',
             'QN_MR_COMMENT' => 'false',
-            'QN_GITLAB_CODEQUALITY' => 'gl-code-quality-report.json',
-            'QN_MARKDOWN_OUT' => '',
+            'QN_GITLAB_CODEQUALITY' => 'reports/gl-code-quality-report.json',
+            'QN_MARKDOWN_OUT' => 'quality-report.md',
         ]));
+
+        self::assertFileExists($this->git->repoDir . '/reports/gl-code-quality-report.json');
+        self::assertSame("[]\n", file_get_contents($this->git->repoDir . '/reports/gl-code-quality-report.json'));
     }
 
     public function testGitLabDefaultBranchPushUsesEphemeralAuthorWithoutModifyingGitConfig(): void

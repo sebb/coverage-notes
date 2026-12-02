@@ -49,9 +49,12 @@ composer require --dev sebb/quality-notes
 Multi-architecture images (`linux/amd64`, `linux/arm64`) bundling PHP 8.4 CLI, `git`, and `quality-notes.phar` are published on GitHub Container Registry (`latest`, `vX.Y.Z`, and `vX.Y`):
 
 ```bash
-docker run --rm -v "$PWD":/workspace -w /workspace \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD":/workspace -w /workspace \
   ghcr.io/sebb/quality-notes:latest compare --clover=coverage.xml --source=src --base=origin/main --max-drop=0
 ```
+
+Passing `--user "$(id -u):$(id -g)" -e HOME=/tmp` avoids writing root-owned objects into your host `.git/` directory. Use `--no-fetch` for read-only local `compare` runs, or pass `-e GIT_AUTHOR_NAME="..." -e GIT_AUTHOR_EMAIL="..."` when running `record` locally (CI runs set an ephemeral author automatically).
 
 ### Build PHAR from Source
 
@@ -369,6 +372,8 @@ quality-notes:
       artifacts: true
 ```
 
+If your runners mirror container images in a private registry, override the `image` input (for example `image: registry.example.com/mirror/quality-notes:v0.5.0`).
+
 #### Template Inputs
 
 > **Note:** Numeric gate thresholds must be passed as quoted strings in GitLab `inputs:` (for example `max_drop: '0'`).
@@ -397,8 +402,8 @@ quality-notes:
 | `remote` | `''` | Git remote name (defaults to config or `origin`) |
 | `push` | `true` | Push recorded notes back to the remote (`true` or `false`) |
 | `mr_comment` | `false` | Post or update a sticky quality report comment on Merge Requests (`true` or `false`) |
-| `gitlab_codequality` | `gl-code-quality-report.json` | Output path for the GitLab Code Quality JSON report (automatically skipped on CLI when `mode` is `record`) |
-| `markdown_out` | `''` | Optional output path for the Markdown quality report |
+| `gitlab_codequality` | `gl-code-quality-report.json` | Output path for the GitLab Code Quality JSON report (skipped on CLI when `mode` is `record`, writing an empty `[]` placeholder for the artifact) |
+| `markdown_out` | `''` | Optional output path for the Markdown quality report (skipped on CLI when `mode` is `record`) |
 | `rules` | MR events + `$CI_DEFAULT_BRANCH` | Job `rules:` array controlling when the job runs |
 
 ### Standalone Docker Image Job

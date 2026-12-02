@@ -16,6 +16,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+        with:
+          fetch-depth: 0
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -49,7 +51,18 @@ jobs:
               EXISTING_ASSETS="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name')"
               if printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar' \
                 && printf '%s\n' "$EXISTING_ASSETS" | grep -qx 'quality-notes.phar.sha256'; then
-                echo "Release $GITHUB_REF_NAME is already published with assets; nothing to do."
+                LOCAL_SHA256="$(cut -d' ' -f1 build/quality-notes.phar.sha256)"
+                PUBLISHED_DIGEST="$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[] | select(.name == "quality-notes.phar") | .digest // empty')"
+                if [ -n "$PUBLISHED_DIGEST" ]; then
+                  PUBLISHED_SHA256="${PUBLISHED_DIGEST#sha256:}"
+                else
+                  PUBLISHED_SHA256="$(gh release download "$GITHUB_REF_NAME" -p quality-notes.phar.sha256 -O - | cut -d' ' -f1)"
+                fi
+                if [ "$PUBLISHED_SHA256" != "$LOCAL_SHA256" ]; then
+                  echo "::error::Published release $GITHUB_REF_NAME has quality-notes.phar SHA-256 $PUBLISHED_SHA256, which differs from the freshly built $LOCAL_SHA256. Refusing to publish a mismatched Docker image."
+                  exit 1
+                fi
+                echo "Release $GITHUB_REF_NAME is already published with matching assets; nothing to upload."
               else
                 echo "::error::Release $GITHUB_REF_NAME is published without the expected assets, and immutable releases cannot accept uploads. Delete the release and tag, then cut a new version."
                 exit 1
@@ -79,6 +92,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Download compiled PHAR
         uses: actions/download-artifact@v4
@@ -99,16 +114,39 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Determine floating Docker tags
+        id: tag-flags
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          IS_LATEST=false
+          IS_LATEST_MINOR=false
+
+          if printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            NEWEST_STABLE="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+            if [ "$NEWEST_STABLE" = "$TAG" ]; then
+              IS_LATEST=true
+            fi
+
+            MINOR_PREFIX="$(printf '%s\n' "$TAG" | sed -E 's/^(v[0-9]+\.[0-9]+)\.[0-9]+$/\1/')"
+            NEWEST_MINOR="$(git tag -l "${MINOR_PREFIX}.*" --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+            if [ "$NEWEST_MINOR" = "$TAG" ]; then
+              IS_LATEST_MINOR=true
+            fi
+          fi
+
+          echo "is_latest=$IS_LATEST" >> "$GITHUB_OUTPUT"
+          echo "is_latest_minor=$IS_LATEST_MINOR" >> "$GITHUB_OUTPUT"
+
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: |
-            latest=auto
+            latest=${{ steps.tag-flags.outputs.is_latest }}
           tags: |
             type=semver,pattern=v{{version}}
-            type=semver,pattern=v{{major}}.{{minor}}
+            type=semver,pattern=v{{major}}.{{minor}},enable=${{ steps.tag-flags.outputs.is_latest_minor }}
 
       - name: Build and push multi-arch Docker image
         uses: docker/build-push-action@v6
