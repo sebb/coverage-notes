@@ -20,6 +20,7 @@ use Sebb\QualityNotes\Git\GitNotesStorage;
 use Sebb\QualityNotes\Git\GitNotesStorageFactoryInterface;
 use Sebb\QualityNotes\Git\GitRemoteAuth;
 use Sebb\QualityNotes\Report\ConsoleFormatter;
+use Sebb\QualityNotes\Report\GitHubAnnotationsFormatter;
 use Sebb\QualityNotes\Report\GitLabCodeQualityFormatter;
 use Sebb\QualityNotes\Report\MarkdownFormatter;
 use Sebb\QualityNotes\Report\ReportFileWriter;
@@ -53,6 +54,7 @@ final readonly class CiCommand
         #[AutowireLocator('quality_notes.comment_publisher', indexAttribute: 'key')]
         private ServiceProviderInterface $commentPublishers,
         private GitLabCodeQualityFormatter $gitLabCodeQualityFormatter,
+        private GitHubAnnotationsFormatter $gitHubAnnotationsFormatter,
         private ReportFileWriter $fileWriter,
         private ProjectConfigLoader $configLoader,
     ) {
@@ -95,6 +97,8 @@ final readonly class CiCommand
         ?string $markdownOut = null,
         #[Option(description: 'Write a GitLab Code Quality (CodeClimate JSON) report to a file (cannot be used with --mode=record)')]
         ?string $gitlabCodequality = null,
+        #[Option(description: 'Emit GitHub Actions workflow command annotations (::warning / ::error) for quality findings (cannot be used with --mode=record)')]
+        bool $githubAnnotations = false,
         #[Option(description: 'Fail (exit code 1) if overall project coverage percentage is below this threshold')]
         ?float $failUnder = null,
         #[Option(description: 'Fail (exit code 1) if overall coverage drops by more than this percentage compared to baseline')]
@@ -122,7 +126,7 @@ final readonly class CiCommand
         $storage = $this->storageFactory->create($effectiveWorkspace);
 
         try {
-            $this->assertNoCompareOnlyReportingFlagsInRecordMode($shouldCompare, $gitlabCodequality, $markdownOut, $comment);
+            $this->assertNoCompareOnlyReportingFlagsInRecordMode($shouldCompare, $gitlabCodequality, $markdownOut, $comment, $githubAnnotations);
             $projectConfig = $this->configLoader->loadForStorage($config, $storage, $effectiveWorkspace);
             $effectiveClover = $projectConfig->resolveClover($clover);
             $effectiveCloverRoot = $projectConfig->resolveCloverRoot($cloverRoot);
@@ -175,6 +179,7 @@ final readonly class CiCommand
                     $comment,
                     $effectiveMarkdownOut,
                     $effectiveGitlabCodequality,
+                    $githubAnnotations,
                     $output,
                     $errorOutput,
                 );
@@ -219,6 +224,7 @@ final readonly class CiCommand
         bool $comment,
         ?string $markdownOut,
         ?string $gitlabCodequality,
+        bool $githubAnnotations,
         OutputInterface $output,
         OutputInterface $errorOutput,
     ): bool {
@@ -260,6 +266,8 @@ final readonly class CiCommand
         if ($gates->isMissingMixedBaseline($qualityDiff)) {
             $this->writeWarning($errorOutput, $context->provider, 'Skipping --max-mixed-types-increase because the baseline quality note predates mixed-type tracking.');
         }
+
+        $this->writeGitHubAnnotations($qualityDiff, $threshold, $githubAnnotations, $context->provider, $output, $errorOutput);
 
         $gateFailure = $gates->evaluate($qualityDiff);
         if ($gateFailure !== null) {
@@ -376,11 +384,48 @@ final readonly class CiCommand
         }
     }
 
+    private function writeGitHubAnnotations(
+        QualityDiff $qualityDiff,
+        float $threshold,
+        bool $githubAnnotations,
+        CiProvider $provider,
+        OutputInterface $output,
+        OutputInterface $errorOutput,
+    ): void {
+        if (!$githubAnnotations) {
+            return;
+        }
+
+        if ($provider !== CiProvider::GitHub) {
+            $this->writeWarning(
+                $errorOutput,
+                $provider,
+                sprintf('Skipping --github-annotations because CI provider is "%s" (expected "github").', $provider->value),
+            );
+
+            return;
+        }
+
+        $report = $this->gitHubAnnotationsFormatter->format($qualityDiff, $threshold);
+        if ($report->skippedNonRelativePaths > 0) {
+            $this->writeWarning(
+                $errorOutput,
+                $provider,
+                sprintf('Skipped %d GitHub Actions annotation(s) with non-repository-relative paths (check --workspace or --clover-root).', $report->skippedNonRelativePaths),
+            );
+        }
+
+        foreach ($report->lines as $line) {
+            $output->writeln($line, OutputInterface::OUTPUT_RAW);
+        }
+    }
+
     private function assertNoCompareOnlyReportingFlagsInRecordMode(
         bool $shouldCompare,
         ?string $gitlabCodequality,
         ?string $markdownOut,
         bool $comment,
+        bool $githubAnnotations,
     ): void {
         if ($shouldCompare) {
             return;
@@ -390,6 +435,7 @@ final readonly class CiCommand
             $gitlabCodequality !== null ? '--gitlab-codequality' : null,
             $markdownOut !== null ? '--markdown-out' : null,
             $comment ? '--comment' : null,
+            $githubAnnotations ? '--github-annotations' : null,
         ]));
 
         if ($disallowed !== []) {
@@ -425,7 +471,7 @@ final readonly class CiCommand
     private function writeWarning(OutputInterface $errorOutput, CiProvider $provider, string $message): void
     {
         if ($provider === CiProvider::GitHub) {
-            $errorOutput->writeln(sprintf('::warning::%s', $message));
+            $errorOutput->writeln(sprintf('::warning::%s', GitHubAnnotationsFormatter::escapeData($message)), OutputInterface::OUTPUT_RAW);
 
             return;
         }

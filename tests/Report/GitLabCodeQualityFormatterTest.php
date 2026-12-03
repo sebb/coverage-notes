@@ -18,6 +18,7 @@ use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\TypeCoverageDiff;
 use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
+use Sebb\QualityNotes\Report\CodeQualityFindingCollector;
 use Sebb\QualityNotes\Report\GitLabCodeQualityFormatter;
 use Sebb\QualityNotes\Serializer\QualitySerializer;
 use Sebb\QualityNotes\Snapshot\ItemLocation;
@@ -32,7 +33,7 @@ final class GitLabCodeQualityFormatterTest extends TestCase
 {
     public function testEmptyDiffOutputsEmptyJsonArray(): void
     {
-        $formatter = new GitLabCodeQualityFormatter();
+        $formatter = $this->createFormatter();
 
         $report = $formatter->format(new QualityDiff());
 
@@ -128,7 +129,7 @@ final class GitLabCodeQualityFormatterTest extends TestCase
             metadata: $metadata,
         );
 
-        $formatter = new GitLabCodeQualityFormatter();
+        $formatter = $this->createFormatter();
         $report = $formatter->format($diff, newFileCoverageThreshold: 80.0);
         self::assertSame(0, $report->skippedNonRelativePaths);
         $decoded = $this->decodeFindings($report->json);
@@ -287,7 +288,7 @@ final class GitLabCodeQualityFormatterTest extends TestCase
             metadata: $metadata,
         );
 
-        $report = (new GitLabCodeQualityFormatter())->format($diff);
+        $report = $this->createFormatter()->format($diff);
         $decoded = $this->decodeFindings($report->json);
 
         self::assertSame(22, $report->skippedNonRelativePaths);
@@ -318,7 +319,7 @@ final class GitLabCodeQualityFormatterTest extends TestCase
 
         $diff = new QualityDiff(coverage: $coverageDiff, metadata: $metadata);
 
-        $report = (new GitLabCodeQualityFormatter())->format($diff, newFileCoverageThreshold: 80.0);
+        $report = $this->createFormatter()->format($diff, newFileCoverageThreshold: 80.0);
         self::assertSame("[]\n", $report->json);
         self::assertSame(0, $report->skippedNonRelativePaths);
     }
@@ -370,7 +371,7 @@ final class GitLabCodeQualityFormatterTest extends TestCase
             ],
         );
 
-        $report = (new GitLabCodeQualityFormatter())->format(new QualityDiff(types: $typesDiff, metadata: $metadata));
+        $report = $this->createFormatter()->format(new QualityDiff(types: $typesDiff, metadata: $metadata));
         $decoded = $this->decodeFindings($report->json);
 
         self::assertCount(2, $decoded);
@@ -384,6 +385,11 @@ final class GitLabCodeQualityFormatterTest extends TestCase
         self::assertSame('minor', $decoded[1]['severity']);
         self::assertSame('src/MinorMixed.php', $decoded[1]['location']['path']);
         self::assertStringContainsString('increased by 2 (from 1 to 3)', $decoded[1]['description']);
+    }
+
+    private function createFormatter(): GitLabCodeQualityFormatter
+    {
+        return new GitLabCodeQualityFormatter(new CodeQualityFindingCollector());
     }
 
     /**

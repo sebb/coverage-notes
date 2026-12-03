@@ -54,6 +54,7 @@ jobs:
           base-branch: main
           max-drop: '0'
           pr-comment: 'true'
+          annotations: 'true'
 
       - name: Build and smoke-test PHAR
         run: |

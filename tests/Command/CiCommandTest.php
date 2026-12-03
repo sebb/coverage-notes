@@ -210,18 +210,20 @@ final class CiCommandTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{bool, bool, bool, string}>
+     * @return iterable<string, array{bool, bool, bool, bool, string}>
      */
     public static function recordModeReportingFlagCases(): iterable
     {
-        yield 'gitlab-codequality' => [true, false, false, '--gitlab-codequality cannot be used with --mode=record.'];
-        yield 'markdown-out' => [false, true, false, '--markdown-out cannot be used with --mode=record.'];
-        yield 'comment' => [false, false, true, '--comment cannot be used with --mode=record.'];
+        yield 'gitlab-codequality' => [true, false, false, false, '--gitlab-codequality cannot be used with --mode=record.'];
+        yield 'markdown-out' => [false, true, false, false, '--markdown-out cannot be used with --mode=record.'];
+        yield 'comment' => [false, false, true, false, '--comment cannot be used with --mode=record.'];
+        yield 'github-annotations' => [false, false, false, true, '--github-annotations cannot be used with --mode=record.'];
         yield 'all reporting flags' => [
             true,
             true,
             true,
-            '--gitlab-codequality, --markdown-out, --comment cannot be used with --mode=record.',
+            true,
+            '--gitlab-codequality, --markdown-out, --comment, --github-annotations cannot be used with --mode=record.',
         ];
     }
 
@@ -230,6 +232,7 @@ final class CiCommandTest extends TestCase
         bool $withGitlabCodequality,
         bool $withMarkdownOut,
         bool $withComment,
+        bool $withGithubAnnotations,
         string $expectedError,
     ): void {
         file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
@@ -256,6 +259,9 @@ final class CiCommandTest extends TestCase
         }
         if ($withComment) {
             $input['--comment'] = true;
+        }
+        if ($withGithubAnnotations) {
+            $input['--github-annotations'] = true;
         }
 
         $storage = TestContainerFactory::createStorage($this->git->repoDir);
@@ -1195,5 +1201,136 @@ SH;
 
         self::assertSame(Command::SUCCESS, $legacyExitCode);
         self::assertStringContainsString('::warning::Skipping --max-mixed-types-increase because the baseline quality note predates mixed-type tracking.', $ciTester->getDisplay());
+    }
+
+    public function testGitHubPullRequestEmitsAnnotationsEvenWhenGateFails(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\ndeclare(strict_types=1);\nfinal class Sample {\n    public function run(): int { return 1; }\n}\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $baseClover = $this->git->repoDir . '/base-coverage.xml';
+        file_put_contents($baseClover, $this->buildCloverXml(100, 90));
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        self::assertSame(Command::SUCCESS, TestContainerFactory::createCommandTester('record', $storage)->execute([
+            '--clover' => $baseClover,
+            '--source' => [$this->git->repoDir . '/Sample.php'],
+            '--workspace' => $this->git->repoDir,
+            '--push' => true,
+        ]));
+
+        $this->git->runGit(['checkout', '-b', 'feat/gh-annotations']);
+        $headClover = $this->git->repoDir . '/head-coverage.xml';
+        file_put_contents($headClover, sprintf(
+            '<?xml version="1.0" encoding="UTF-8"?><coverage generated="1"><project timestamp="1"><file name="%s/Sample.php"><class name="Sample" namespace="global"><metrics complexity="10" methods="1" coveredmethods="0" conditionals="0" coveredconditionals="0" statements="100" coveredstatements="75" elements="100" coveredelements="75"/></class><line num="4" type="method" name="run" complexity="10" crap="72.0" count="0"/><metrics loc="10" ncloc="10" classes="1" methods="1" coveredmethods="0" conditionals="0" coveredconditionals="0" statements="100" coveredstatements="75" elements="100" coveredelements="75"/></file><metrics files="1" loc="10" ncloc="10" classes="1" methods="1" coveredmethods="0" conditionals="0" coveredconditionals="0" statements="100" coveredstatements="75" elements="100" coveredelements="75"/></project></coverage>',
+            $this->git->repoDir,
+        ));
+
+        $this->setEnv([
+            'GITHUB_ACTIONS' => 'true',
+            'GITHUB_BASE_REF' => 'main',
+            'GITHUB_EVENT_NAME' => 'pull_request',
+        ]);
+
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
+        $exitCode = $ciTester->execute([
+            '--clover' => $headClover,
+            '--source' => [$this->git->repoDir . '/Sample.php'],
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--max-drop' => '0',
+            '--github-annotations' => true,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::FAILURE, $exitCode);
+        $stdout = $ciTester->getDisplay();
+        self::assertStringContainsString('::error file=Sample.php,line=4,title=CRAP index hotspot::', $stdout);
+        self::assertStringContainsString('::warning file=Sample.php,line=3,title=Coverage regression::', $stdout);
+        self::assertStringContainsString('15.00%25', $stdout);
+    }
+
+    public function testCiWarnsAndSkipsGitHubAnnotationsOnNonGitHubProvider(): void
+    {
+        file_put_contents($this->git->repoDir . '/Sample.php', "<?php\nfinal class Sample {}\n");
+        $this->git->runGit(['add', 'Sample.php']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $clover = $this->git->repoDir . '/coverage.xml';
+        file_put_contents($clover, $this->buildCloverXml(10, 10));
+
+        $this->setEnv([
+            'GITLAB_CI' => 'true',
+            'CI_DEFAULT_BRANCH' => 'main',
+            'CI_MERGE_REQUEST_TARGET_BRANCH_NAME' => 'main',
+            'CI_MERGE_REQUEST_IID' => '7',
+        ]);
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
+        $exitCode = $ciTester->execute([
+            '--clover' => $clover,
+            '--workspace' => $this->git->repoDir,
+            '--no-fetch' => true,
+            '--github-annotations' => true,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        self::assertStringContainsString('Warning: Skipping --github-annotations because CI provider is "gitlab" (expected "github").', $ciTester->getErrorOutput());
+        self::assertStringNotContainsString('::warning', $ciTester->getDisplay());
+        self::assertStringNotContainsString('::error', $ciTester->getDisplay());
+    }
+
+    public function testCiWarnsWhenGitHubAnnotationsSkipsNonRelativePathsAndEscapesWarnings(): void
+    {
+        file_put_contents($this->git->repoDir . '/README.md', "# Demo\n");
+        $this->git->runGit(['add', 'README.md']);
+        $this->git->runGit(['commit', '-m', 'Initial commit']);
+        $this->git->runGit(['push', '-u', 'origin', 'main']);
+
+        $this->git->runGit(['checkout', '-b', 'feat/outside-gh']);
+        $outsideClover = $this->git->rootDir . '/outside-gh-clover.xml';
+        file_put_contents($outsideClover, <<<'XML'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <coverage generated="1700000000">
+          <project timestamp="1700000000">
+            <file name="/outside/Outside.php">
+              <class name="App\Outside" namespace="App">
+                <metrics statements="10" coveredstatements="0"/>
+              </class>
+              <line num="5" type="method" name="run" complexity="6" crap="42.0" count="0"/>
+              <metrics statements="10" coveredstatements="0"/>
+            </file>
+            <metrics statements="10" coveredstatements="0"/>
+          </project>
+        </coverage>
+        XML);
+
+        $badSummaryDir = $this->git->rootDir . "/100%dir\nline2";
+        mkdir($badSummaryDir, 0777, true);
+
+        $this->setEnv([
+            'GITHUB_ACTIONS' => 'true',
+            'GITHUB_BASE_REF' => 'main',
+            'GITHUB_EVENT_NAME' => 'pull_request',
+            'GITHUB_STEP_SUMMARY' => $badSummaryDir,
+        ]);
+
+        $storage = TestContainerFactory::createStorage($this->git->repoDir);
+        $ciTester = TestContainerFactory::createCommandTester('ci', $storage);
+        $exitCode = $ciTester->execute([
+            '--clover' => $outsideClover,
+            '--workspace' => $this->git->repoDir,
+            '--mode' => 'compare',
+            '--no-fetch' => true,
+            '--github-annotations' => true,
+        ], ['capture_stderr_separately' => true]);
+
+        self::assertSame(Command::SUCCESS, $exitCode);
+        $stderr = $ciTester->getErrorOutput();
+        self::assertStringContainsString('::warning::Skipped 1 GitHub Actions annotation(s) with non-repository-relative paths (check --workspace or --clover-root).', $stderr);
+        self::assertStringContainsString('::warning::Failed to append quality report to step summary', $stderr);
+        self::assertStringContainsString('100%25dir%0Aline2', $stderr);
     }
 }
