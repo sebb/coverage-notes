@@ -9,7 +9,7 @@ use Sebb\QualityNotes\Diff\QualityDiff;
 final readonly class GitLabCodeQualityFormatter
 {
     public function __construct(
-        private CodeQualityFindingCollector $collector = new CodeQualityFindingCollector(),
+        private CodeQualityFindingCollector $collector,
     ) {
     }
 

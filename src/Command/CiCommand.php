@@ -263,11 +263,11 @@ final readonly class CiCommand
             }
         }
 
-        $this->writeGitHubAnnotations($qualityDiff, $threshold, $githubAnnotations, $context->provider, $output, $errorOutput);
-
         if ($gates->isMissingMixedBaseline($qualityDiff)) {
             $this->writeWarning($errorOutput, $context->provider, 'Skipping --max-mixed-types-increase because the baseline quality note predates mixed-type tracking.');
         }
+
+        $this->writeGitHubAnnotations($qualityDiff, $threshold, $githubAnnotations, $context->provider, $output, $errorOutput);
 
         $gateFailure = $gates->evaluate($qualityDiff);
         if ($gateFailure !== null) {
@@ -407,16 +407,16 @@ final readonly class CiCommand
         }
 
         $report = $this->gitHubAnnotationsFormatter->format($qualityDiff, $threshold);
-        foreach ($report->lines as $line) {
-            $output->writeln($line, OutputInterface::OUTPUT_RAW);
-        }
-
         if ($report->skippedNonRelativePaths > 0) {
             $this->writeWarning(
                 $errorOutput,
                 $provider,
                 sprintf('Skipped %d GitHub Actions annotation(s) with non-repository-relative paths (check --workspace or --clover-root).', $report->skippedNonRelativePaths),
             );
+        }
+
+        foreach ($report->lines as $line) {
+            $output->writeln($line, OutputInterface::OUTPUT_RAW);
         }
     }
 

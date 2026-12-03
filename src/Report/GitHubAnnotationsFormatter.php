@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Sebb\QualityNotes\Report;
 
+use Sebb\QualityNotes\Diff\ComplexityItemDiff;
 use Sebb\QualityNotes\Diff\ItemChangeType;
+use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
+use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
 use Sebb\QualityNotes\Snapshot\SourceMetadata;
 
 final readonly class GitHubAnnotationsFormatter
@@ -13,7 +16,7 @@ final readonly class GitHubAnnotationsFormatter
     public const int MAX_ANNOTATIONS_PER_LEVEL = 10;
 
     public function __construct(
-        private CodeQualityFindingCollector $collector = new CodeQualityFindingCollector(),
+        private CodeQualityFindingCollector $collector,
     ) {
     }
 
@@ -110,9 +113,9 @@ final readonly class GitHubAnnotationsFormatter
     }
 
     /**
-     * @param array<string, object{name: string, type: ItemChangeType}> $changedItems
-     * @param array<string, true>                                       $changedItemKeys
-     * @param array<string, true>                                       $changedPaths
+     * @param array<string, ItemDiff|ComplexityItemDiff|TypeCoverageItemDiff> $changedItems
+     * @param array<string, true>                                             $changedItemKeys
+     * @param array<string, true>                                             $changedPaths
      */
     private function collectSectionChangedTargets(
         array $changedItems,

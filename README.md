@@ -133,7 +133,7 @@ In the default `auto` mode, the action:
 | `annotations` | `false` | Emit GitHub Actions inline diff annotations (`::warning` / `::error`) for quality findings (`true` or `false`; `compare`/`auto` mode only, cannot be combined with `mode: record`) |
 | `github-token` | `${{ github.token }}` | GitHub token used to post or update pull request comments |
 
-> **Note on `annotations`:** `Critical`/`Blocker` findings emit `::error` and all other findings emit `::warning`. When a baseline note exists, hotspot annotations are scoped to changed files/classes, prioritized by severity (diff regressions before hotspots), and capped at `10` per level with a `::notice` summary when truncated.
+> **Note on `annotations`:** `Critical`/`Blocker` findings emit `::error` based on finding severity (and do not fail the job unless a matching quality gate is configured), while all other findings emit `::warning`. When a baseline note exists, hotspot annotations are scoped to changed files/classes, prioritized by severity (diff regressions before hotspots), and capped at `10` per level with a `::notice` summary when truncated. On non-GitHub providers (such as GitLab CI), `--github-annotations` / `annotations: true` is skipped with a warning.
 
 ## Configuration File (`quality-notes.json`)
 
@@ -330,7 +330,7 @@ Options:
 - `--comment` — Post or update a sticky quality report comment on pull/merge requests (cannot be combined with `--mode=record`)
 - `--markdown-out=PATH` — Write the generated Markdown report to a file (cannot be combined with `--mode=record`)
 - `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file (cannot be combined with `--mode=record`)
-- `--github-annotations` — Emit GitHub Actions workflow command annotations (`::warning` / `::error`) for quality findings (cannot be combined with `--mode=record`)
+- `--github-annotations` — Emit GitHub Actions workflow command annotations (`::warning` / `::error`) for quality findings (cannot be combined with `--mode=record`; skipped with a warning on non-GitHub providers)
 - Quality gates: `--fail-under`, `--max-drop`, `--max-cognitive-complexity`, `--max-complexity-increase`, `--min-type-coverage`, `--max-type-coverage-drop`, `--max-mixed-types`, `--max-mixed-types-increase`, `--max-crap`, and `--new-file-coverage-threshold`
 
 Provider environment variables:

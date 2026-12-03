@@ -19,6 +19,7 @@ use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\TypeCoverageDiff;
 use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
+use Sebb\QualityNotes\Report\CodeQualityFindingCollector;
 use Sebb\QualityNotes\Report\CodeQualitySeverity;
 use Sebb\QualityNotes\Report\GitHubAnnotationsFormatter;
 use Sebb\QualityNotes\Snapshot\ItemLocation;
@@ -49,7 +50,7 @@ final class GitHubAnnotationsFormatterTest extends TestCase
 
     public function testEmptyDiffProducesEmptyReport(): void
     {
-        $report = (new GitHubAnnotationsFormatter())->format(new QualityDiff());
+        $report = $this->createFormatter()->format(new QualityDiff());
 
         self::assertSame([], $report->lines);
         self::assertSame(0, $report->skippedNonRelativePaths);
@@ -98,7 +99,7 @@ final class GitHubAnnotationsFormatterTest extends TestCase
             ],
         );
 
-        $report = (new GitHubAnnotationsFormatter())->format(new QualityDiff(
+        $report = $this->createFormatter()->format(new QualityDiff(
             coverage: $coverageDiff,
             complexity: $complexityDiff,
             types: $typesDiff,
@@ -176,7 +177,7 @@ final class GitHubAnnotationsFormatterTest extends TestCase
             ],
         );
 
-        $report = (new GitHubAnnotationsFormatter())->format(new QualityDiff(
+        $report = $this->createFormatter()->format(new QualityDiff(
             coverage: $coverageDiff,
             complexity: $complexityDiff,
             types: $typesDiff,
@@ -198,7 +199,7 @@ final class GitHubAnnotationsFormatterTest extends TestCase
             complexity: new ComplexityDiff(current: new ComplexitySummary($complexityMetrics), baseline: new ComplexitySummary($complexityMetrics), changedItems: []),
             metadata: $metadata,
         );
-        self::assertSame([], (new GitHubAnnotationsFormatter())->format($docsOnlyDiff)->lines);
+        self::assertSame([], $this->createFormatter()->format($docsOnlyDiff)->lines);
     }
 
     public function testPrioritizesDiffRegressionsAndCapsPerLevelWithNotice(): void
@@ -234,7 +235,7 @@ final class GitHubAnnotationsFormatterTest extends TestCase
             metadata: new SourceMetadata(itemLocations: $itemLocations, cognitiveHotspots: $cognitiveHotspots),
         );
 
-        $report = (new GitHubAnnotationsFormatter())->format($diff);
+        $report = $this->createFormatter()->format($diff);
 
         self::assertSame(2, $report->omittedErrors);
         self::assertSame(5, $report->omittedWarnings);
@@ -276,7 +277,7 @@ final class GitHubAnnotationsFormatterTest extends TestCase
             metadata: new SourceMetadata(cognitiveHotspots: $errorHotspots),
         );
 
-        $errorsOnlyReport = (new GitHubAnnotationsFormatter())->format($errorsOnlyDiff);
+        $errorsOnlyReport = $this->createFormatter()->format($errorsOnlyDiff);
         self::assertSame(1, $errorsOnlyReport->skippedNonRelativePaths);
         self::assertSame(1, $errorsOnlyReport->omittedErrors);
         self::assertSame(0, $errorsOnlyReport->omittedWarnings);
@@ -294,10 +295,15 @@ final class GitHubAnnotationsFormatterTest extends TestCase
             metadata: new SourceMetadata(cognitiveHotspots: $warningHotspots),
         );
 
-        $warningsOnlyReport = (new GitHubAnnotationsFormatter())->format($warningsOnlyDiff);
+        $warningsOnlyReport = $this->createFormatter()->format($warningsOnlyDiff);
         self::assertSame(0, $warningsOnlyReport->omittedErrors);
         self::assertSame(1, $warningsOnlyReport->omittedWarnings);
         self::assertCount(11, $warningsOnlyReport->lines);
         self::assertStringContainsString('Showing 10 of 11 warning(s) due to', $warningsOnlyReport->lines[10]);
+    }
+
+    private function createFormatter(): GitHubAnnotationsFormatter
+    {
+        return new GitHubAnnotationsFormatter(new CodeQualityFindingCollector());
     }
 }
