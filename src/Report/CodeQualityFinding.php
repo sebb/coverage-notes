@@ -17,6 +17,9 @@ final readonly class CodeQualityFinding implements JsonSerializable
         public CodeQualitySeverity $severity,
         public string $path,
         int $line,
+        public string $title = '',
+        public CodeQualityFindingScope $scope = CodeQualityFindingScope::Hotspot,
+        public ?string $itemKey = null,
     ) {
         $this->line = max(1, $line);
     }

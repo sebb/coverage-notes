@@ -91,6 +91,10 @@ inputs:
     description: 'Post or update a sticky quality report comment on pull requests ("true" or "false"; compare/auto mode only, cannot be combined with mode: record)'
     required: false
     default: 'false'
+  annotations:
+    description: 'Emit GitHub Actions inline diff annotations (::warning / ::error) for quality findings ("true" or "false"; compare/auto mode only, cannot be combined with mode: record)'
+    required: false
+    default: 'false'
   github-token:
     description: 'GitHub token used to post or update pull request comments'
     required: false
@@ -125,6 +129,7 @@ runs:
         REMOTE: ${{ inputs.remote }}
         PUSH_NOTES: ${{ inputs.push }}
         PR_COMMENT: ${{ inputs.pr-comment }}
+        GITHUB_ANNOTATIONS: ${{ inputs.annotations }}
         FAIL_UNDER: ${{ inputs.fail-under }}
         MAX_DROP: ${{ inputs.max-drop }}
         MAX_COGNITIVE_COMPLEXITY: ${{ inputs.max-cognitive-complexity }}
@@ -192,6 +197,10 @@ runs:
 
         if [ "$PR_COMMENT" = "true" ]; then
           ARGS+=(--comment)
+        fi
+
+        if [ "$GITHUB_ANNOTATIONS" = "true" ]; then
+          ARGS+=(--github-annotations)
         fi
 
         if [ -n "$FAIL_UNDER" ]; then
