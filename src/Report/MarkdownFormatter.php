@@ -14,6 +14,8 @@ use Sebb\QualityNotes\Diff\ItemChangeType;
 use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
 use Sebb\QualityNotes\Diff\TypeCoverageDiff;
+use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
+use Sebb\QualityNotes\Types\TypeBucket;
 
 final readonly class MarkdownFormatter
 {
@@ -379,36 +381,80 @@ final readonly class MarkdownFormatter
         $diff = $row->typesDiff;
         if ($diff === null) {
             return $row->currentTypes !== null
-                ? sprintf('%.2f%% (%d/%d)', $row->currentTypes->percentage, $row->currentTypes->typed, $row->currentTypes->total)
+                ? sprintf('%.2f%% (%d/%d%s)', $row->currentTypes->percentage, $row->currentTypes->typed, $row->currentTypes->total, $this->formatInlineMixed($row->currentTypes->mixed))
                 : '—';
         }
 
         if ($diff->type === ItemChangeType::Removed || $diff->current === null) {
-            return $diff->baseline !== null
-                ? $this->formatRemovedRatioCell($diff->baseline->percentage, $diff->baseline->typed, $diff->baseline->total, $row->isRemovedEverywhere())
-                : '—';
+            return $this->formatRemovedUnifiedTypesCell($row, $diff);
         }
 
         $curr = $diff->current;
+        $mixed = $this->formatInlineMixed($curr->mixed);
 
         if ($diff->type === ItemChangeType::Added) {
             return $row->isAddedEverywhere()
-                ? sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total)
-                : sprintf('%.2f%% %s (%d/%d)', $curr->percentage, ReportIcon::Added->value, $curr->typed, $curr->total);
+                ? sprintf('%.2f%% (%d/%d%s)', $curr->percentage, $curr->typed, $curr->total, $mixed)
+                : sprintf('%.2f%% %s (%d/%d%s)', $curr->percentage, ReportIcon::Added->value, $curr->typed, $curr->total, $mixed);
         }
 
+        return $this->formatModifiedUnifiedTypesCell($diff, $curr, $mixed);
+    }
+
+    private function formatRemovedUnifiedTypesCell(UnifiedItemRow $row, TypeCoverageItemDiff $diff): string
+    {
+        if ($diff->baseline === null) {
+            return '—';
+        }
+
+        $base = $diff->baseline;
+        $mixed = $this->formatInlineMixed($base->mixed);
+
+        return $row->isRemovedEverywhere()
+            ? sprintf('~~%.2f%% (%d/%d%s)~~', $base->percentage, $base->typed, $base->total, $mixed)
+            : sprintf('~~%.2f%%~~ %s (~~%d/%d%s~~)', $base->percentage, ReportIcon::Removed->value, $base->typed, $base->total, $mixed);
+    }
+
+    private function formatModifiedUnifiedTypesCell(TypeCoverageItemDiff $diff, TypeBucket $curr, string $mixed): string
+    {
         if ($diff->percentageDelta !== 0.0) {
-            return sprintf('%.2f%% %s (%d/%d)', $curr->percentage, $this->formatFloatDeltaBadge($diff->percentageDelta), $curr->typed, $curr->total);
+            $mixedDeltaBadge = $diff->mixedDelta !== null && $diff->mixedDelta !== 0
+                ? sprintf(' · mixed **%s**', $this->formatSignedInt($diff->mixedDelta))
+                : '';
+
+            return sprintf('%.2f%% %s%s (%d/%d%s)', $curr->percentage, $this->formatFloatDeltaBadge($diff->percentageDelta), $mixedDeltaBadge, $curr->typed, $curr->total, $mixed);
         }
 
-        return sprintf(
-            '%.2f%% (%d/%d → %d/%d)',
-            $curr->percentage,
-            $diff->baseline->typed ?? 0,
-            $diff->baseline->total ?? 0,
-            $curr->typed,
-            $curr->total,
-        );
+        $ratioPart = $this->formatModifiedTypeRatio($diff, $curr);
+        if ($diff->mixedDelta !== null && $diff->mixedDelta !== 0) {
+            $badge = $this->formatTrendBadge($diff->mixedDelta, lowerIsBetter: true);
+
+            return sprintf(
+                '%.2f%% %s **mixed %s** (%s, %d→%d mixed)',
+                $curr->percentage,
+                $badge,
+                $this->formatSignedInt($diff->mixedDelta),
+                $ratioPart,
+                $diff->baseline->mixed ?? 0,
+                $curr->mixed ?? 0,
+            );
+        }
+
+        return sprintf('%.2f%% (%s%s)', $curr->percentage, $ratioPart, $mixed);
+    }
+
+    private function formatModifiedTypeRatio(TypeCoverageItemDiff $diff, TypeBucket $curr): string
+    {
+        if ($diff->baseline !== null && ($diff->typedDelta !== 0 || $diff->totalDelta !== 0)) {
+            return sprintf('%d/%d → %d/%d', $diff->baseline->typed, $diff->baseline->total, $curr->typed, $curr->total);
+        }
+
+        return sprintf('%d/%d', $curr->typed, $curr->total);
+    }
+
+    private function formatInlineMixed(?int $mixed): string
+    {
+        return ($mixed ?? 0) > 0 ? sprintf(', %d mixed', $mixed) : '';
     }
 
     /**
@@ -517,11 +563,38 @@ final readonly class MarkdownFormatter
         $curr = $diff->current->project;
         $base = $diff->baseline?->project;
 
-        $baseStr = $base !== null ? sprintf('%.2f%%', $base->percentage) : '—';
-        $currStr = sprintf('%.2f%% (%d/%d)', $curr->percentage, $curr->typed, $curr->total);
-        $changeStr = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
+        $baseStr = $base !== null
+            ? sprintf('%.2f%%%s', $base->percentage, ($base->mixed ?? 0) > 0 ? sprintf(' (%d mixed)', $base->mixed) : '')
+            : '—';
+        $currStr = sprintf('%.2f%% (%d/%d%s)', $curr->percentage, $curr->typed, $curr->total, $this->formatInlineMixed($curr->mixed));
+        $changeStr = $this->formatTypeSummaryChange($diff);
 
         return sprintf('| %s Type Coverage | %s | %s | %s |', ReportIcon::TypeCoverage->value, $baseStr, $currStr, $changeStr);
+    }
+
+    private function formatTypeSummaryChange(TypeCoverageDiff $diff): string
+    {
+        if ($diff->projectPercentageDelta === null) {
+            return $this->formatFloatDeltaBadge(null);
+        }
+
+        if ($diff->projectPercentageDelta !== 0.0) {
+            $change = $this->formatFloatDeltaBadge($diff->projectPercentageDelta);
+
+            return $diff->projectMixedDelta !== null && $diff->projectMixedDelta !== 0
+                ? sprintf('%s · mixed **%s**', $change, $this->formatSignedInt($diff->projectMixedDelta))
+                : $change;
+        }
+
+        if ($diff->projectMixedDelta !== null && $diff->projectMixedDelta !== 0) {
+            return sprintf(
+                '%s **mixed %s**',
+                $this->formatTrendBadge($diff->projectMixedDelta, lowerIsBetter: true),
+                $this->formatSignedInt($diff->projectMixedDelta),
+            );
+        }
+
+        return $this->formatFloatDeltaBadge(0.0);
     }
 
     private function formatCrapInlineSuffix(?float $maxCrap, ?float $delta, ?int $hotspots): string

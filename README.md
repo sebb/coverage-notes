@@ -16,7 +16,7 @@ Because Git stores notes outside `refs/heads/*` and `refs/tags/*`, normal `git c
 ### Metric Definitions
 
 - **Cognitive & Cyclomatic Complexity**: Scored per named method and function (including anonymous-class methods and nested named functions without double-counting inside enclosing bodies). Closures and arrow functions contribute to their enclosing method's complexity (with `+1` cognitive nesting per SonarSource rules) and are not counted as separate methods. Cognitive complexity follows SonarSource rules (`match` is scored like `switch`, direct recursion only, and braced `else { if }` increases nesting whereas `elseif` / unbraced `else if` does not).
-- **Explicit Type Coverage**: Measures explicit native PHP type declarations across parameters, return types (excluding `__construct`, `__destruct`, and `__clone`), properties (including promoted properties), and class constants — including closure and arrow-function parameters and return types. Files or projects with `0` declarations report `100.00%` (consistent with `0`-statement coverage).
+- **Explicit Type Coverage**: Measures explicit native PHP type declarations across parameters, return types (excluding `__construct`, `__destruct`, and `__clone`), properties (including promoted properties), and class constants — including closure and arrow-function parameters and return types. Files or projects with `0` declarations report `100.00%` (consistent with `0`-statement coverage). Explicit `mixed` declarations remain counted inside `typed` so `--min-type-coverage` and `--max-type-coverage-drop` stay backward-compatible and do not react to `mixed` changes; instead, `mixed` counts are tracked separately, enforced via `--max-mixed-types` / `--max-mixed-types-increase`, and surfaced as `quality-notes/mixed-type-increase` findings in GitLab Code Quality reports.
 - **CRAP Index**: Extracted from PHPUnit Clover XML `<line type="method" crap="...">` attributes when present (`crap_hotspots` counts methods strictly above `30`).
 
 ## Requirements
@@ -122,6 +122,8 @@ In the default `auto` mode, the action:
 | `max-complexity-increase` | `''` | Maximum allowed increase in max cognitive complexity vs baseline |
 | `min-type-coverage` | `''` | Minimum required overall type coverage percentage |
 | `max-type-coverage-drop` | `''` | Maximum allowed type coverage drop vs baseline |
+| `max-mixed-types` | `''` | Maximum allowed explicit `mixed` type declarations |
+| `max-mixed-types-increase` | `''` | Maximum allowed increase in explicit `mixed` type declarations vs baseline |
 | `max-crap` | `''` | Maximum allowed CRAP index for any method |
 | `new-file-coverage-threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage (default: `0`, flags `0%` files) |
 | `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |
@@ -158,6 +160,8 @@ Discovery & path resolution:
     "maxComplexityIncrease": 0,
     "minTypeCoverage": 95,
     "maxTypeCoverageDrop": 0,
+    "maxMixedTypes": 0,
+    "maxMixedTypesIncrease": 0,
     "newFileCoverageThreshold": 70
   }
 }
@@ -212,6 +216,8 @@ Options:
 - `--max-complexity-increase=DELTA` — Exit with code `1` if max cognitive complexity increases by more than this amount vs baseline
 - `--min-type-coverage=PERCENT` — Exit with code `1` if overall type coverage is below this percentage
 - `--max-type-coverage-drop=PERCENT` — Exit with code `1` if type coverage drops by more than this percentage vs baseline
+- `--max-mixed-types=MAX` — Exit with code `1` if explicit `mixed` type declarations exceed this threshold
+- `--max-mixed-types-increase=DELTA` — Exit with code `1` if explicit `mixed` type declarations increase by more than this amount vs baseline (skipped with a warning when comparing against baseline notes recorded before `mixed` tracking was introduced)
 - `--max-crap=MAX` — Exit with code `1` if max CRAP index exceeds this threshold
 - `--new-file-coverage-threshold=PERCENT` — Highlight newly added files with coverage below this percentage (default: `0`, flags `0%` files)
 - `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file
@@ -321,7 +327,7 @@ Options:
 - `--comment` — Post or update a sticky quality report comment on pull/merge requests (cannot be combined with `--mode=record`)
 - `--markdown-out=PATH` — Write the generated Markdown report to a file (cannot be combined with `--mode=record`)
 - `--gitlab-codequality=PATH` — Write a GitLab Code Quality (CodeClimate JSON) report to a file (cannot be combined with `--mode=record`)
-- Quality gates: `--fail-under`, `--max-drop`, `--max-cognitive-complexity`, `--max-complexity-increase`, `--min-type-coverage`, `--max-type-coverage-drop`, `--max-crap`, and `--new-file-coverage-threshold`
+- Quality gates: `--fail-under`, `--max-drop`, `--max-cognitive-complexity`, `--max-complexity-increase`, `--min-type-coverage`, `--max-type-coverage-drop`, `--max-mixed-types`, `--max-mixed-types-increase`, `--max-crap`, and `--new-file-coverage-threshold`
 
 Provider environment variables:
 - **GitLab CI:** Uses `GITLAB_CI`, `CI_DEFAULT_BRANCH`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `CI_MERGE_REQUEST_IID`, `CI_COMMIT_BRANCH`, `CI_API_V4_URL`, `CI_PROJECT_ID`, `CI_PROJECT_URL` / `CI_SERVER_HOST` + `CI_PROJECT_PATH`, `CI_JOB_URL`, `CI_JOB_TOKEN` (note pushes in GitLab 17.2+), and optional `GITLAB_TOKEN` (`api` scope for sticky MR comments, or `write_repository` for pushing notes on older GitLab).
@@ -405,6 +411,8 @@ If your runners mirror container images in a private registry, override the `ima
 | `max_complexity_increase` | `''` | Maximum allowed increase in max cognitive complexity vs baseline |
 | `min_type_coverage` | `''` | Minimum required overall type coverage percentage |
 | `max_type_coverage_drop` | `''` | Maximum allowed type coverage drop vs baseline |
+| `max_mixed_types` | `''` | Maximum allowed explicit `mixed` type declarations |
+| `max_mixed_types_increase` | `''` | Maximum allowed increase in explicit `mixed` type declarations vs baseline |
 | `max_crap` | `''` | Maximum allowed CRAP index for any method |
 | `new_file_coverage_threshold` | `''` | Minimum coverage percentage below which newly added files are highlighted as low coverage |
 | `ref` | `''` | Git notes ref namespace (`refs/notes/<ref>`, defaults to config or `quality`) |

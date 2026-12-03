@@ -34,6 +34,32 @@ final class SourceAnalyzerTest extends TestCase
         }
     }
 
+    public function testAnalyzesMixedTypeCountsOnProjectAndItems(): void
+    {
+        file_put_contents($this->tempDir . '/src/Service/MixedSample.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        namespace App\Service;
+
+        final class MixedSample
+        {
+            public mixed $prop = null;
+
+            public function run(mixed $input): mixed
+            {
+                return $input;
+            }
+        }
+        PHP);
+
+        $analyzer = $this->createAnalyzer();
+        $result = $analyzer->analyze(['src/Service/MixedSample.php'], $this->tempDir);
+        self::assertSame(3, $result->types->project->mixed);
+        self::assertSame(3, $result->types->items['App\Service\MixedSample']->mixed);
+    }
+
     private function createAnalyzer(?Parser $parser = null): SourceAnalyzer
     {
         $nodeFinder = new NodeFinder();
@@ -104,6 +130,10 @@ final class SourceAnalyzerTest extends TestCase
 
         $analyzer = $this->createAnalyzer();
         $result = $analyzer->analyze(['src'], $this->tempDir);
+
+        self::assertSame(0, $result->types->project->mixed);
+        self::assertSame(0, $result->types->items['App\Service\OrderService']->mixed);
+        self::assertSame(0, $result->types->items['src/helpers.php']->mixed);
 
         $complexity = $result->complexity;
         self::assertSame(2, $complexity->project->files);

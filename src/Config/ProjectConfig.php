@@ -111,6 +111,8 @@ final readonly class ProjectConfig
         ?float $minTypeCoverage,
         ?float $maxTypeCoverageDrop,
         ?float $newFileCoverageThreshold,
+        ?int $maxMixedTypes = null,
+        ?int $maxMixedTypesIncrease = null,
     ): QualityGates {
         return new QualityGates(
             failUnder: $failUnder ?? $this->gates->failUnder,
@@ -121,6 +123,8 @@ final readonly class ProjectConfig
             minTypeCoverage: $minTypeCoverage ?? $this->gates->minTypeCoverage,
             maxTypeCoverageDrop: $maxTypeCoverageDrop ?? $this->gates->maxTypeCoverageDrop,
             newFileCoverageThreshold: $newFileCoverageThreshold ?? $this->gates->newFileCoverageThreshold,
+            maxMixedTypes: $maxMixedTypes ?? $this->gates->maxMixedTypes,
+            maxMixedTypesIncrease: $maxMixedTypesIncrease ?? $this->gates->maxMixedTypesIncrease,
         );
     }
 

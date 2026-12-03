@@ -515,7 +515,7 @@ final class BackfillCommandTest extends TestCase
     public function testBackfillUsesProjectConfigSourceAndRef(): void
     {
         mkdir($this->git->repoDir . '/src', 0777, true);
-        file_put_contents($this->git->repoDir . '/src/Sample.php', "<?php\nfinal class Sample {}\n");
+        file_put_contents($this->git->repoDir . '/src/Sample.php', "<?php\nfinal class Sample { public function f(mixed \$x): int { return 1; } }\n");
         file_put_contents($this->git->repoDir . '/quality-notes.json', json_encode([
             'source' => ['src'],
             'ref' => 'config-ref',
@@ -530,6 +530,7 @@ final class BackfillCommandTest extends TestCase
             '--no-fetch' => true,
         ]));
 
+        self::assertStringContainsString('(1 mixed)', $tester->getDisplay());
         $note = $storage->readNote('HEAD', 'config-ref');
         self::assertNotNull($note?->complexity);
         self::assertNotNull($note->types);

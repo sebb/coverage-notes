@@ -9,6 +9,7 @@ use Sebb\QualityNotes\Coverage\ItemMetrics;
 use Sebb\QualityNotes\Diff\ItemChangeType;
 use Sebb\QualityNotes\Diff\ItemDiff;
 use Sebb\QualityNotes\Diff\QualityDiff;
+use Sebb\QualityNotes\Diff\TypeCoverageItemDiff;
 use Sebb\QualityNotes\Snapshot\MethodHotspot;
 
 final readonly class GitLabCodeQualityFormatter
@@ -228,42 +229,114 @@ final readonly class GitLabCodeQualityFormatter
         }
 
         $findings = [];
-        $checkName = 'quality-notes/type-coverage-regression';
 
         foreach ($diff->types->changedItems as $itemDiff) {
-            if ($itemDiff->type !== ItemChangeType::Modified || $itemDiff->percentageDelta >= 0.0) {
+            if ($itemDiff->type !== ItemChangeType::Modified) {
                 continue;
             }
 
-            $location = $diff->metadata->resolveLocation($itemDiff->name);
-            if ($location === null) {
-                continue;
-            }
-
-            $path = $this->normalizeRepositoryPath($location->path);
-            if ($path === null) {
-                ++$skippedNonRelativePaths;
-                continue;
-            }
-
-            $findings[] = $this->buildFinding(
-                description: sprintf(
-                    'Type coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
-                    $itemDiff->name,
-                    abs($itemDiff->percentageDelta),
-                    $itemDiff->baseline->percentage ?? 0.0,
-                    $itemDiff->current->percentage ?? 0.0,
-                ),
-                checkName: $checkName,
-                severity: abs($itemDiff->percentageDelta) >= 10.0 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
-                path: $path,
-                line: $location->line,
-                seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
-                seedCounts: $seedCounts,
-            );
+            array_push($findings, ...$this->collectModifiedTypeItemFindings($itemDiff, $diff, $seedCounts, $skippedNonRelativePaths));
         }
 
         return $findings;
+    }
+
+    /**
+     * @param array<string, int> $seedCounts
+     *
+     * @return list<CodeQualityFinding>
+     */
+    private function collectModifiedTypeItemFindings(
+        TypeCoverageItemDiff $itemDiff,
+        QualityDiff $diff,
+        array &$seedCounts,
+        int &$skippedNonRelativePaths,
+    ): array {
+        $hasPercentageDrop = $itemDiff->percentageDelta < 0.0;
+        $hasMixedIncrease = $itemDiff->mixedDelta !== null && $itemDiff->mixedDelta > 0;
+        if (!$hasPercentageDrop && !$hasMixedIncrease) {
+            return [];
+        }
+
+        $location = $diff->metadata->resolveLocation($itemDiff->name);
+        if ($location === null) {
+            return [];
+        }
+
+        $path = $this->normalizeRepositoryPath($location->path);
+        if ($path === null) {
+            ++$skippedNonRelativePaths;
+
+            return [];
+        }
+
+        $findings = [];
+        if ($hasPercentageDrop) {
+            $findings[] = $this->buildTypeCoverageRegressionFinding($itemDiff, $path, $location->line, $seedCounts);
+        }
+
+        if ($hasMixedIncrease) {
+            $findings[] = $this->buildMixedTypeIncreaseFinding($itemDiff, $path, $location->line, $seedCounts);
+        }
+
+        return $findings;
+    }
+
+    /**
+     * @param array<string, int> $seedCounts
+     */
+    private function buildTypeCoverageRegressionFinding(
+        TypeCoverageItemDiff $itemDiff,
+        string $path,
+        int $line,
+        array &$seedCounts,
+    ): CodeQualityFinding {
+        $checkName = 'quality-notes/type-coverage-regression';
+
+        return $this->buildFinding(
+            description: sprintf(
+                'Type coverage for %s dropped by %.2f%% (from %.2f%% to %.2f%%).',
+                $itemDiff->name,
+                abs($itemDiff->percentageDelta),
+                $itemDiff->baseline->percentage ?? 0.0,
+                $itemDiff->current->percentage ?? 0.0,
+            ),
+            checkName: $checkName,
+            severity: abs($itemDiff->percentageDelta) >= 10.0 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
+            path: $path,
+            line: $line,
+            seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
+            seedCounts: $seedCounts,
+        );
+    }
+
+    /**
+     * @param array<string, int> $seedCounts
+     */
+    private function buildMixedTypeIncreaseFinding(
+        TypeCoverageItemDiff $itemDiff,
+        string $path,
+        int $line,
+        array &$seedCounts,
+    ): CodeQualityFinding {
+        $mixedDelta = $itemDiff->mixedDelta ?? 0;
+        $checkName = 'quality-notes/mixed-type-increase';
+
+        return $this->buildFinding(
+            description: sprintf(
+                'Mixed type declarations in %s increased by %d (from %d to %d).',
+                $itemDiff->name,
+                $mixedDelta,
+                $itemDiff->baseline->mixed ?? 0,
+                $itemDiff->current->mixed ?? 0,
+            ),
+            checkName: $checkName,
+            severity: $mixedDelta >= 5 ? CodeQualitySeverity::Major : CodeQualitySeverity::Minor,
+            path: $path,
+            line: $line,
+            seed: sprintf('%s|%s|%s', $checkName, $path, $itemDiff->name),
+            seedCounts: $seedCounts,
+        );
     }
 
     /**

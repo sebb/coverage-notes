@@ -56,7 +56,7 @@ final readonly class TypeCoverageDiffer
                 continue;
             }
 
-            if ($baseItem !== null && !$baseItem->equals($currItem)) {
+            if ($baseItem !== null && $currItem->hasComparableChangesFrom($baseItem)) {
                 $changedItems[$key] = new TypeCoverageItemDiff(
                     name: $key,
                     type: ItemChangeType::Modified,

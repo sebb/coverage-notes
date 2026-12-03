@@ -219,4 +219,52 @@ final class QualityDifferTest extends TestCase
         self::assertSame(ItemChangeType::Removed, $typeDiff->changedItems['App\Removed']->type);
         self::assertArrayNotHasKey('App\Unchanged', $typeDiff->changedItems);
     }
+
+    public function testTypeCoverageDifferDetectsMixedChangesAndSkipsLegacyNullBaselines(): void
+    {
+        $makeSummary = static fn (?int $mixedA, ?int $mixedB, ?int $projectMixed): TypeCoverageSummary => new TypeCoverageSummary(
+            project: new TypeCoverageMetrics(
+                typed: 10,
+                total: 10,
+                params: new TypeBucket(5, 5, mixed: $projectMixed),
+                returns: new TypeBucket(5, 5, mixed: $projectMixed !== null ? 0 : null),
+                properties: new TypeBucket(0, 0, mixed: $projectMixed !== null ? 0 : null),
+                constants: new TypeBucket(0, 0, mixed: $projectMixed !== null ? 0 : null),
+                mixed: $projectMixed,
+            ),
+            items: [
+                'App\Narrowed' => new TypeBucket(5, 5, mixed: $mixedA),
+                'App\Unchanged' => new TypeBucket(5, 5, mixed: $mixedB),
+            ],
+        );
+
+        // Narrowing mixed -> string at unchanged typed/total (5/5) must be detected as Modified
+        $base = $makeSummary(2, 1, 3);
+        $curr = $makeSummary(0, 1, 1);
+        $diff = (new TypeCoverageDiffer())->diff($curr, $base, 'abc1234');
+
+        self::assertSame(-2, $diff->projectMixedDelta);
+        self::assertCount(1, $diff->changedItems);
+        self::assertArrayHasKey('App\Narrowed', $diff->changedItems);
+        self::assertSame(0.0, $diff->changedItems['App\Narrowed']->percentageDelta);
+        self::assertSame(-2, $diff->changedItems['App\Narrowed']->mixedDelta);
+
+        // Comparing legacy baseline (mixed: null) against current (mixed: 0 or 2) must NOT flag untouched items
+        $legacyBase = $makeSummary(null, null, null);
+        $legacyDiff = (new TypeCoverageDiffer())->diff($curr, $legacyBase, 'abc1234');
+
+        self::assertNull($legacyDiff->projectMixedDelta);
+        self::assertSame([], $legacyDiff->changedItems);
+
+        // TypeBucket::hasComparableChangesFrom() compares mixed when both sides track it, and add() preserves null when both are legacy null
+        $bucketA = new TypeBucket(5, 5, mixed: 1);
+        $bucketB = new TypeBucket(5, 5, mixed: 2);
+        self::assertFalse($bucketA->hasComparableChangesFrom(new TypeBucket(5, 5, mixed: 1)));
+        self::assertTrue($bucketA->hasComparableChangesFrom($bucketB));
+
+        $nullBucket = new TypeBucket(1, 1);
+        self::assertNull($nullBucket->add(new TypeBucket(2, 3))->mixed);
+        $nullMetrics = TypeCoverageMetrics::fromBuckets($nullBucket, $nullBucket, $nullBucket, $nullBucket);
+        self::assertNull($nullMetrics->mixed);
+    }
 }

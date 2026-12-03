@@ -312,13 +312,15 @@ final readonly class ConsoleFormatter
     private function renderTypes(TypeCoverageDiff $diff, OutputInterface $output): void
     {
         $project = $diff->current->project;
+        $mixedSuffix = $this->formatMixedSuffix($project->mixed, $diff->projectMixedDelta);
 
         if ($diff->baseline === null) {
             $output->writeln(sprintf(
-                '<info>Type Coverage:</info> <options=bold>%.2f%%</> (%d/%d declarations) — <comment>no baseline note found</comment>',
+                '<info>Type Coverage:</info> <options=bold>%.2f%%</> (%d/%d declarations%s) — <comment>no baseline note found</comment>',
                 $project->percentage,
                 $project->typed,
                 $project->total,
+                $mixedSuffix,
             ));
 
             return;
@@ -327,21 +329,23 @@ final readonly class ConsoleFormatter
         $percentageDelta = $diff->projectPercentageDelta ?? 0.0;
         if ($percentageDelta === 0.0) {
             $output->writeln(sprintf(
-                '<info>Type Coverage:</info> <options=bold>%.2f%%</> (<fg=gray>unchanged</> vs %s | %d/%d declarations)',
+                '<info>Type Coverage:</info> <options=bold>%.2f%%</> (<fg=gray>unchanged</> vs %s | %d/%d declarations%s)',
                 $project->percentage,
                 $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
                 $project->typed,
                 $project->total,
+                $mixedSuffix,
             ));
         } else {
             $output->writeln(sprintf(
-                '<info>Type Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs %s | %d/%d declarations)',
+                '<info>Type Coverage:</info> %.2f%% ➔ <options=bold>%.2f%%</> (%s vs %s | %d/%d declarations%s)',
                 $diff->baseline->project->percentage,
                 $project->percentage,
                 $this->formatColoredPercentDelta($percentageDelta),
                 $this->formatBaselineReference($diff->baselineCommit, $diff->commitsBehindTarget),
                 $project->typed,
                 $project->total,
+                $mixedSuffix,
             ));
         }
 
@@ -371,19 +375,73 @@ final readonly class ConsoleFormatter
                 $itemDiff->baseline?->total,
                 $itemDiff->current?->typed,
                 $itemDiff->current?->total,
-            );
+            ) . $this->formatItemMixedSuffix($itemDiff);
 
             $table->addRow([
-                $this->formatChangeStatus($itemDiff->type, $itemDiff->percentageDelta <=> 0.0),
+                $this->formatChangeStatus($itemDiff->type, $this->resolveTypesDirection($itemDiff)),
                 $itemDiff->name,
                 $itemDiff->baseline !== null ? sprintf('%.2f%%', $itemDiff->baseline->percentage) : 'N/A',
                 $itemDiff->current !== null ? sprintf('%.2f%%', $itemDiff->current->percentage) : 'N/A',
-                $this->formatItemPercentDelta($itemDiff->type, $itemDiff->percentageDelta),
+                $this->formatTypeItemDelta($itemDiff),
                 $declStr,
             ]);
         }
 
         $table->render();
+    }
+
+    private function formatMixedSuffix(?int $mixed, ?int $mixedDelta = null): string
+    {
+        $mixedCount = $mixed ?? 0;
+        if ($mixedCount === 0 && ($mixedDelta ?? 0) === 0) {
+            return '';
+        }
+
+        if ($mixedDelta !== null && $mixedDelta !== 0) {
+            return sprintf(' | %d mixed (%s)', $mixedCount, $this->formatColoredIntDelta($mixedDelta, lowerIsBetter: true));
+        }
+
+        return sprintf(' | %d mixed', $mixedCount);
+    }
+
+    private function resolveTypesDirection(TypeCoverageItemDiff $itemDiff): int
+    {
+        if ($itemDiff->percentageDelta !== 0.0) {
+            return $itemDiff->percentageDelta <=> 0.0;
+        }
+
+        if ($itemDiff->mixedDelta !== null && $itemDiff->mixedDelta !== 0) {
+            return $itemDiff->mixedDelta < 0 ? 1 : -1;
+        }
+
+        return 0;
+    }
+
+    private function formatTypeItemDelta(TypeCoverageItemDiff $itemDiff): string
+    {
+        if (
+            $itemDiff->type === ItemChangeType::Modified
+            && $itemDiff->percentageDelta === 0.0
+            && $itemDiff->mixedDelta !== null
+            && $itemDiff->mixedDelta !== 0
+        ) {
+            return 'mixed ' . $this->formatColoredIntDelta($itemDiff->mixedDelta, lowerIsBetter: true);
+        }
+
+        return $this->formatItemPercentDelta($itemDiff->type, $itemDiff->percentageDelta);
+    }
+
+    private function formatItemMixedSuffix(TypeCoverageItemDiff $itemDiff): string
+    {
+        if ($itemDiff->type === ItemChangeType::Modified && $itemDiff->mixedDelta !== null && $itemDiff->mixedDelta !== 0) {
+            return sprintf(' (%d→%d mixed)', $itemDiff->baseline->mixed ?? 0, $itemDiff->current->mixed ?? 0);
+        }
+
+        $mixed = $itemDiff->type === ItemChangeType::Removed
+            ? $itemDiff->baseline?->mixed
+            : $itemDiff->current?->mixed;
+
+        return ($mixed ?? 0) > 0 ? sprintf(' (%d mixed)', $mixed) : '';
     }
 
     private function formatCoverageCrapSuffix(?float $maxCrap, ?int $hotspots): string

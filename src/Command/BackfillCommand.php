@@ -276,11 +276,16 @@ final readonly class BackfillCommand
         }
 
         if ($snapshot->complexity !== null && $snapshot->types !== null) {
+            $mixedSuffix = ($snapshot->types->project->mixed ?? 0) > 0
+                ? sprintf(' (%d mixed)', $snapshot->types->project->mixed)
+                : '';
+
             $details[] = sprintf(
-                'cognitive max %d / avg %.2f, types %.2f%%',
+                'cognitive max %d / avg %.2f, types %.2f%%%s',
                 $snapshot->complexity->project->cognitive->max,
                 $snapshot->complexity->project->cognitive->avg,
                 $snapshot->types->project->percentage,
+                $mixedSuffix,
             );
         }
 

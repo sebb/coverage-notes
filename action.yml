@@ -59,6 +59,14 @@ inputs:
     description: 'Maximum allowed type coverage drop percentage vs baseline (optional)'
     required: false
     default: ''
+  max-mixed-types:
+    description: 'Maximum allowed explicit mixed type declarations (optional)'
+    required: false
+    default: ''
+  max-mixed-types-increase:
+    description: 'Maximum allowed increase in explicit mixed type declarations vs baseline (optional)'
+    required: false
+    default: ''
   max-crap:
     description: 'Maximum allowed CRAP index for any method (optional)'
     required: false
@@ -123,6 +131,8 @@ runs:
         MAX_COMPLEXITY_INCREASE: ${{ inputs.max-complexity-increase }}
         MIN_TYPE_COVERAGE: ${{ inputs.min-type-coverage }}
         MAX_TYPE_COVERAGE_DROP: ${{ inputs.max-type-coverage-drop }}
+        MAX_MIXED_TYPES: ${{ inputs.max-mixed-types }}
+        MAX_MIXED_TYPES_INCREASE: ${{ inputs.max-mixed-types-increase }}
         MAX_CRAP: ${{ inputs.max-crap }}
         NEW_FILE_COVERAGE_THRESHOLD: ${{ inputs.new-file-coverage-threshold }}
         GITHUB_PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -206,6 +216,14 @@ runs:
 
         if [ -n "$MAX_TYPE_COVERAGE_DROP" ]; then
           ARGS+=(--max-type-coverage-drop="$MAX_TYPE_COVERAGE_DROP")
+        fi
+
+        if [ -n "$MAX_MIXED_TYPES" ]; then
+          ARGS+=(--max-mixed-types="$MAX_MIXED_TYPES")
+        fi
+
+        if [ -n "$MAX_MIXED_TYPES_INCREASE" ]; then
+          ARGS+=(--max-mixed-types-increase="$MAX_MIXED_TYPES_INCREASE")
         fi
 
         if [ -n "$MAX_CRAP" ]; then

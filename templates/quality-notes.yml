@@ -68,6 +68,14 @@ spec:
       type: string
       default: ''
       description: 'Maximum allowed type coverage drop percentage vs baseline (optional)'
+    max_mixed_types:
+      type: string
+      default: ''
+      description: 'Maximum allowed explicit mixed type declarations (optional)'
+    max_mixed_types_increase:
+      type: string
+      default: ''
+      description: 'Maximum allowed increase in explicit mixed type declarations vs baseline (optional)'
     max_crap:
       type: string
       default: ''
@@ -127,6 +135,8 @@ $[[ inputs.job_name ]]:
     QN_MAX_COMPLEXITY_INCREASE: $[[ inputs.max_complexity_increase ]]
     QN_MIN_TYPE_COVERAGE: $[[ inputs.min_type_coverage ]]
     QN_MAX_TYPE_COVERAGE_DROP: $[[ inputs.max_type_coverage_drop ]]
+    QN_MAX_MIXED_TYPES: $[[ inputs.max_mixed_types ]]
+    QN_MAX_MIXED_TYPES_INCREASE: $[[ inputs.max_mixed_types_increase ]]
     QN_MAX_CRAP: $[[ inputs.max_crap ]]
     QN_NEW_FILE_COVERAGE_THRESHOLD: $[[ inputs.new_file_coverage_threshold ]]
     QN_REF: $[[ inputs.ref ]]
@@ -224,6 +234,14 @@ $[[ inputs.job_name ]]:
 
       if [ -n "${QN_MAX_TYPE_COVERAGE_DROP:-}" ]; then
         set -- "$@" --max-type-coverage-drop="$QN_MAX_TYPE_COVERAGE_DROP"
+      fi
+
+      if [ -n "${QN_MAX_MIXED_TYPES:-}" ]; then
+        set -- "$@" --max-mixed-types="$QN_MAX_MIXED_TYPES"
+      fi
+
+      if [ -n "${QN_MAX_MIXED_TYPES_INCREASE:-}" ]; then
+        set -- "$@" --max-mixed-types-increase="$QN_MAX_MIXED_TYPES_INCREASE"
       fi
 
       if [ -n "${QN_MAX_CRAP:-}" ]; then

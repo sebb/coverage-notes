@@ -107,6 +107,10 @@ final readonly class CiCommand
         ?float $minTypeCoverage = null,
         #[Option(description: 'Fail (exit code 1) if overall type coverage drops by more than this percentage compared to baseline')]
         ?float $maxTypeCoverageDrop = null,
+        #[Option(description: 'Fail (exit code 1) if explicit mixed type declarations exceed this threshold')]
+        ?int $maxMixedTypes = null,
+        #[Option(description: 'Fail (exit code 1) if explicit mixed type declarations increase by more than this amount compared to baseline')]
+        ?int $maxMixedTypesIncrease = null,
         #[Option(description: 'Fail (exit code 1) if max CRAP index exceeds this threshold')]
         ?float $maxCrap = null,
         #[Option(description: 'Highlight newly added files with coverage below this percentage (default: 0, flags 0% files)')]
@@ -138,6 +142,8 @@ final readonly class CiCommand
                 minTypeCoverage: $minTypeCoverage,
                 maxTypeCoverageDrop: $maxTypeCoverageDrop,
                 newFileCoverageThreshold: $newFileCoverageThreshold,
+                maxMixedTypes: $maxMixedTypes,
+                maxMixedTypesIncrease: $maxMixedTypesIncrease,
             );
             if ($shouldCompare) {
                 $gates->validate($effectiveClover !== null, $effectiveSource !== []);
@@ -249,6 +255,10 @@ final readonly class CiCommand
                     $report->skippedNonRelativePaths,
                 ));
             }
+        }
+
+        if ($gates->isMissingMixedBaseline($qualityDiff)) {
+            $this->writeWarning($errorOutput, $context->provider, 'Skipping --max-mixed-types-increase because the baseline quality note predates mixed-type tracking.');
         }
 
         $gateFailure = $gates->evaluate($qualityDiff);

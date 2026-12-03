@@ -40,6 +40,8 @@ final readonly class ProjectConfigLoader
         'minTypeCoverage',
         'maxTypeCoverageDrop',
         'newFileCoverageThreshold',
+        'maxMixedTypes',
+        'maxMixedTypesIncrease',
     ];
 
     public function loadForStorage(
@@ -225,6 +227,8 @@ final readonly class ProjectConfigLoader
             minTypeCoverage: $this->parsePercentage($vars['minTypeCoverage'] ?? null, 'gates.minTypeCoverage', $configPath),
             maxTypeCoverageDrop: $this->parsePercentage($vars['maxTypeCoverageDrop'] ?? null, 'gates.maxTypeCoverageDrop', $configPath),
             newFileCoverageThreshold: $this->parsePercentage($vars['newFileCoverageThreshold'] ?? null, 'gates.newFileCoverageThreshold', $configPath),
+            maxMixedTypes: $this->parseNonNegativeInt($vars['maxMixedTypes'] ?? null, 'gates.maxMixedTypes', $configPath),
+            maxMixedTypesIncrease: $this->parseNonNegativeInt($vars['maxMixedTypesIncrease'] ?? null, 'gates.maxMixedTypesIncrease', $configPath),
         );
     }
 

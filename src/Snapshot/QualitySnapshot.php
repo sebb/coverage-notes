@@ -59,13 +59,18 @@ final readonly class QualitySnapshot
         }
 
         if ($this->complexity !== null && $this->types !== null) {
+            $mixedSuffix = ($this->types->project->mixed ?? 0) > 0
+                ? sprintf(', %d mixed', $this->types->project->mixed)
+                : '';
+
             $details[] = sprintf(
-                'cognitive max %d / avg %.2f, types %.2f%% (%d/%d)',
+                'cognitive max %d / avg %.2f, types %.2f%% (%d/%d%s)',
                 $this->complexity->project->cognitive->max,
                 $this->complexity->project->cognitive->avg,
                 $this->types->project->percentage,
                 $this->types->project->typed,
                 $this->types->project->total,
+                $mixedSuffix,
             );
         }
 

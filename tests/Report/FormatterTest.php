@@ -979,6 +979,92 @@ MD;
         self::assertFalse($mixedRow->isAddedEverywhere());
     }
 
+    public function testFormatsMixedTypeCountsAndDeltasInConsoleAndMarkdown(): void
+    {
+        // 1. No baseline with mixed > 0
+        $noBase = new QualityDiff(
+            types: (new TypeCoverageDiffer())->diff(
+                $this->createMixedTypeSummary(10, 10, 2, ['App\A' => new TypeBucket(10, 10, mixed: 2)]),
+            ),
+        );
+        $consoleNoBase = new BufferedOutput();
+        (new ConsoleFormatter())->render($noBase, $consoleNoBase);
+        self::assertStringContainsString('10/10 declarations | 2 mixed', $consoleNoBase->fetch());
+
+        $mdNoBase = $this->createMarkdownFormatter()->format($noBase);
+        self::assertStringContainsString('| 🧩 Type Coverage | — | 100.00% (10/10, 2 mixed) | 🆕 No baseline |', $mdNoBase);
+
+        // 2. Mixed decrease at unchanged percentage + mixed increase + zero mixed
+        $base = $this->createMixedTypeSummary(20, 20, 3, [
+            'App\Narrowed' => new TypeBucket(10, 10, mixed: 3),
+            'App\Regressed' => new TypeBucket(10, 10, mixed: 0),
+        ]);
+        $curr = $this->createMixedTypeSummary(20, 20, 4, [
+            'App\Narrowed' => new TypeBucket(10, 10, mixed: 1),
+            'App\Regressed' => new TypeBucket(10, 10, mixed: 3),
+        ]);
+        $diff = new QualityDiff(
+            types: (new TypeCoverageDiffer())->diff($curr, $base, 'abc1234'),
+        );
+
+        $consoleOut = new BufferedOutput();
+        (new ConsoleFormatter())->render($diff, $consoleOut);
+        $consoleText = $consoleOut->fetch();
+        self::assertStringContainsString('20/20 declarations | 4 mixed (+1)', $consoleText);
+        self::assertStringContainsString('mixed -2', $consoleText);
+        self::assertStringContainsString('mixed +3', $consoleText);
+        self::assertStringContainsString('(3→1 mixed)', $consoleText);
+        self::assertStringContainsString('(0→3 mixed)', $consoleText);
+
+        $md = $this->createMarkdownFormatter()->format($diff);
+        self::assertStringContainsString('| 🧩 Type Coverage | 100.00% (3 mixed) | 100.00% (20/20, 4 mixed) | 🔴 **mixed +1** |', $md);
+        // Regressed item (mixed +3) sorts before improved item (mixed -2)
+        $posRegressed = strpos($md, '`App\Regressed`');
+        $posNarrowed = strpos($md, '`App\Narrowed`');
+        self::assertNotFalse($posRegressed);
+        self::assertNotFalse($posNarrowed);
+        self::assertLessThan($posNarrowed, $posRegressed);
+        self::assertStringContainsString('100.00% 🔴 **mixed +3** (10/10, 0→3 mixed)', $md);
+        self::assertStringContainsString('100.00% 🟢 **mixed -2** (10/10, 3→1 mixed)', $md);
+
+        // 3. Simultaneous percentage change + mixedDelta + Added/Removed items with mixed > 0
+        $baseCombo = $this->createMixedTypeSummary(10, 12, 2, [
+            'App\Combo' => new TypeBucket(4, 6, mixed: 1),
+            'App\RemovedMixed' => new TypeBucket(6, 6, mixed: 1),
+        ]);
+        $currCombo = $this->createMixedTypeSummary(11, 12, 4, [
+            'App\Combo' => new TypeBucket(5, 6, mixed: 2),
+            'App\AddedMixed' => new TypeBucket(6, 6, mixed: 2),
+        ]);
+        $comboDiff = new QualityDiff(
+            types: (new TypeCoverageDiffer())->diff($currCombo, $baseCombo, 'abc1234'),
+        );
+        $comboMd = $this->createMarkdownFormatter()->format($comboDiff);
+        self::assertStringContainsString('| 🧩 Type Coverage | 83.33% (2 mixed) | 91.67% (11/12, 4 mixed) | 🟢 **+8.34%** · mixed **+2** |', $comboMd);
+        self::assertStringContainsString('83.33% 🟢 **+16.66%** · mixed **+1** (5/6, 2 mixed)', $comboMd);
+        self::assertStringContainsString('| 🆕 `App\AddedMixed` | 100.00% (6/6, 2 mixed) |', $comboMd);
+        self::assertStringContainsString('~~100.00% (6/6, 1 mixed)~~', $comboMd);
+    }
+
+    /**
+     * @param array<string, TypeBucket> $items
+     */
+    private function createMixedTypeSummary(int $typed, int $total, ?int $mixed, array $items): TypeCoverageSummary
+    {
+        return new TypeCoverageSummary(
+            project: new TypeCoverageMetrics(
+                typed: $typed,
+                total: $total,
+                params: new TypeBucket($typed, $total, mixed: $mixed),
+                returns: new TypeBucket(0, 0, mixed: $mixed !== null ? 0 : null),
+                properties: new TypeBucket(0, 0, mixed: $mixed !== null ? 0 : null),
+                constants: new TypeBucket(0, 0, mixed: $mixed !== null ? 0 : null),
+                mixed: $mixed,
+            ),
+            items: $items,
+        );
+    }
+
     private function createMarkdownFormatter(): MarkdownFormatter
     {
         return new MarkdownFormatter(new UnifiedItemTableBuilder());

@@ -12,6 +12,7 @@ final readonly class TypeBucket
         public int $typed,
         public int $total,
         ?float $percentage = null,
+        public ?int $mixed = null,
     ) {
         $this->percentage = $percentage ?? self::calculatePercentage($typed, $total);
     }
@@ -27,16 +28,29 @@ final readonly class TypeBucket
 
     public function add(self $other): self
     {
+        $mixed = ($this->mixed !== null || $other->mixed !== null)
+            ? ($this->mixed ?? 0) + ($other->mixed ?? 0)
+            : null;
+
         return new self(
             typed: $this->typed + $other->typed,
             total: $this->total + $other->total,
+            mixed: $mixed,
         );
     }
 
-    public function equals(self $other): bool
+    public function hasComparableChangesFrom(self $baseline): bool
     {
-        return $this->typed === $other->typed
-            && $this->total === $other->total
-            && $this->percentage === $other->percentage;
+        if (
+            $this->typed !== $baseline->typed
+            || $this->total !== $baseline->total
+            || $this->percentage !== $baseline->percentage
+        ) {
+            return true;
+        }
+
+        return $this->mixed !== null
+            && $baseline->mixed !== null
+            && $this->mixed !== $baseline->mixed;
     }
 }

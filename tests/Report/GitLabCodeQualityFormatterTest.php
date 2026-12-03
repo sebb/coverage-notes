@@ -323,6 +323,69 @@ final class GitLabCodeQualityFormatterTest extends TestCase
         self::assertSame(0, $report->skippedNonRelativePaths);
     }
 
+    public function testEmitsMixedTypeIncreaseFindingsAndIgnoresDecreasesOrLegacyBaselines(): void
+    {
+        $metadata = new SourceMetadata(
+            itemLocations: [
+                'App\MinorMixed' => new ItemLocation('src/MinorMixed.php', 5),
+                'App\MajorMixed' => new ItemLocation('src/MajorMixed.php', 10),
+                'App\ReducedMixed' => new ItemLocation('src/ReducedMixed.php', 15),
+                'App\LegacyMixed' => new ItemLocation('src/LegacyMixed.php', 20),
+            ],
+        );
+
+        $typesDiff = new TypeCoverageDiff(
+            current: new TypeCoverageSummary(TypeCoverageMetrics::empty()),
+            changedItems: [
+                'App\MinorMixed' => new TypeCoverageItemDiff(
+                    'App\MinorMixed',
+                    ItemChangeType::Modified,
+                    new TypeBucket(10, 10, mixed: 1),
+                    new TypeBucket(10, 10, mixed: 3), // +2 -> minor
+                ),
+                'App\MajorMixed' => new TypeCoverageItemDiff(
+                    'App\MajorMixed',
+                    ItemChangeType::Modified,
+                    new TypeBucket(10, 10, mixed: 0),
+                    new TypeBucket(10, 10, mixed: 5), // +5 -> major
+                ),
+                'App\ReducedMixed' => new TypeCoverageItemDiff(
+                    'App\ReducedMixed',
+                    ItemChangeType::Modified,
+                    new TypeBucket(10, 10, mixed: 3),
+                    new TypeBucket(10, 10, mixed: 1), // -2 -> ignored
+                ),
+                'App\LegacyMixed' => new TypeCoverageItemDiff(
+                    'App\LegacyMixed',
+                    ItemChangeType::Modified,
+                    new TypeBucket(8, 10, mixed: null),
+                    new TypeBucket(9, 10, mixed: 2), // null baseline -> ignored
+                ),
+                'App\AddedMixed' => new TypeCoverageItemDiff(
+                    'App\AddedMixed',
+                    ItemChangeType::Added,
+                    null,
+                    new TypeBucket(10, 10, mixed: 3), // added item -> ignored
+                ),
+            ],
+        );
+
+        $report = (new GitLabCodeQualityFormatter())->format(new QualityDiff(types: $typesDiff, metadata: $metadata));
+        $decoded = $this->decodeFindings($report->json);
+
+        self::assertCount(2, $decoded);
+        self::assertSame('quality-notes/mixed-type-increase', $decoded[0]['check_name']);
+        self::assertSame('major', $decoded[0]['severity']);
+        self::assertSame('src/MajorMixed.php', $decoded[0]['location']['path']);
+        self::assertSame(10, $decoded[0]['location']['lines']['begin']);
+        self::assertStringContainsString('increased by 5 (from 0 to 5)', $decoded[0]['description']);
+
+        self::assertSame('quality-notes/mixed-type-increase', $decoded[1]['check_name']);
+        self::assertSame('minor', $decoded[1]['severity']);
+        self::assertSame('src/MinorMixed.php', $decoded[1]['location']['path']);
+        self::assertStringContainsString('increased by 2 (from 1 to 3)', $decoded[1]['description']);
+    }
+
     /**
      * @return list<array{description: string, check_name: string, fingerprint: string, severity: string, location: array{path: string, lines: array{begin: int}}}>
      */

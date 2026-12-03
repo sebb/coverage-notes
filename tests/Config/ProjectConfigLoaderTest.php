@@ -73,6 +73,8 @@ final class ProjectConfigLoaderTest extends TestCase
                 'minTypeCoverage' => 95.5,
                 'maxTypeCoverageDrop' => 1,
                 'newFileCoverageThreshold' => 70,
+                'maxMixedTypes' => 2,
+                'maxMixedTypesIncrease' => 0,
             ],
         ], JSON_THROW_ON_ERROR));
 
@@ -112,8 +114,10 @@ final class ProjectConfigLoaderTest extends TestCase
         self::assertSame(95.5, $defaultGates->minTypeCoverage);
         self::assertSame(1.0, $defaultGates->maxTypeCoverageDrop);
         self::assertSame(70.0, $defaultGates->newFileCoverageThreshold);
+        self::assertSame(2, $defaultGates->maxMixedTypes);
+        self::assertSame(0, $defaultGates->maxMixedTypesIncrease);
 
-        $overriddenGates = $config->resolveGates(90.0, 0.0, 30.0, 12, 0, 98.0, 0.0, 80.0);
+        $overriddenGates = $config->resolveGates(90.0, 0.0, 30.0, 12, 0, 98.0, 0.0, 80.0, 0, 1);
         self::assertSame(90.0, $overriddenGates->failUnder);
         self::assertSame(0.0, $overriddenGates->maxDrop);
         self::assertSame(30.0, $overriddenGates->maxCrap);
@@ -122,6 +126,8 @@ final class ProjectConfigLoaderTest extends TestCase
         self::assertSame(98.0, $overriddenGates->minTypeCoverage);
         self::assertSame(0.0, $overriddenGates->maxTypeCoverageDrop);
         self::assertSame(80.0, $overriddenGates->newFileCoverageThreshold);
+        self::assertSame(0, $overriddenGates->maxMixedTypes);
+        self::assertSame(1, $overriddenGates->maxMixedTypesIncrease);
     }
 
     public function testLoadsExplicitRelativeAndAbsoluteConfigPathsAndNullValues(): void
@@ -254,6 +260,9 @@ final class ProjectConfigLoaderTest extends TestCase
         yield 'negative maxCrap' => ['{"gates": {"maxCrap": -0.1}}', 'must be greater than or equal to 0'];
         yield 'float cognitive complexity' => ['{"gates": {"maxCognitiveComplexity": 15.5}}', 'must be a non-negative integer'];
         yield 'negative complexity increase' => ['{"gates": {"maxComplexityIncrease": -1}}', 'must be a non-negative integer'];
+        yield 'float maxMixedTypes' => ['{"gates": {"maxMixedTypes": 1.5}}', 'must be a non-negative integer'];
+        yield 'negative maxMixedTypes' => ['{"gates": {"maxMixedTypes": -1}}', 'must be a non-negative integer'];
+        yield 'negative maxMixedTypesIncrease' => ['{"gates": {"maxMixedTypesIncrease": -1}}', 'must be a non-negative integer'];
     }
 
     private function removeDirectory(string $dir): void

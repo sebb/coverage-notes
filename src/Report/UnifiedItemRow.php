@@ -83,7 +83,7 @@ final readonly class UnifiedItemRow
         if ($this->isComplexityWorse()) {
             ++$count;
         }
-        if ($this->modifiedTypesDelta() < 0.0) {
+        if ($this->modifiedTypesDelta() < 0.0 || $this->modifiedMixedDelta() > 0) {
             ++$count;
         }
 
@@ -95,7 +95,8 @@ final readonly class UnifiedItemRow
         return $this->modifiedCoverageDelta() > 0.0
             || $this->modifiedCrapDelta() < 0.0
             || $this->isComplexityBetter()
-            || $this->modifiedTypesDelta() > 0.0;
+            || $this->modifiedTypesDelta() > 0.0
+            || $this->modifiedMixedDelta() < 0;
     }
 
     public function isAdded(): bool
@@ -197,6 +198,13 @@ final readonly class UnifiedItemRow
         return $this->typesDiff?->type === ItemChangeType::Modified
             ? $this->typesDiff->percentageDelta
             : 0.0;
+    }
+
+    private function modifiedMixedDelta(): int
+    {
+        return $this->typesDiff?->type === ItemChangeType::Modified
+            ? ($this->typesDiff->mixedDelta ?? 0)
+            : 0;
     }
 
     private function worstComplexityIncrease(): int
